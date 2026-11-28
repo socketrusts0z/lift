@@ -22,6 +22,14 @@ JSON imports are validated and previewed. Merge adds unknown IDs and preserves l
 
 The rest timer uses a saved deadline and recalculates on resume. Exact alerts while the phone is locked are not guaranteed. No Apple Health or watch integration is included.
 
+## Optional Google Drive backups
+
+1. Enable the Google Drive API in your Google Cloud project and follow the [Google OAuth setup guide](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid). Create a Web application OAuth client. For the published app, add `https://socketrusts0z.github.io` under Authorized JavaScript origins, with no path. Configure the consent screen with `https://www.googleapis.com/auth/drive.file`. If the app is in testing mode, add your Google account under the project's test users.
+2. Open Lift → Settings → Google Drive backup → Set up Google Drive. Paste the public client ID and save. Keep the client secret in Google Cloud.
+3. Tap Connect Drive to grant access. Use Back up now to test, then turn on Back up after saving a workout.
+
+Keep Lift open and online until it confirms the upload. Lift updates one JSON backup per installation in your Drive. If you're offline or access expires, pending changes stay on this device until the app can upload again. Reconnect when prompted. Download the Drive file and use Lift's existing JSON import to restore it.
+
 ## Development
 
 No dependencies or build step. Requires Node 20+ for tests and Python 3 for a local server.

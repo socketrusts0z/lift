@@ -341,3 +341,8 @@ dialog::backdrop { background: #0b1e1680; }
 }
 .theme-swatch > span { width: 16px; height: 12px; border-radius: 3px; background: var(--surface); }
 .theme-swatch > span:last-child { background: var(--accent); }
+
+.drive-toggle { display: flex; align-items: center; gap: 8px; }
+.drive-toggle input { width: 20px; min-height: 20px; margin: 0; accent-color: var(--accent); }
+.drive-activity { margin: 12px clamp(16px, 4vw, 42px) 0; padding: 8px 12px; border-radius: 8px; background: var(--soft); color: var(--ink); font-size: .875rem; }
+#modal-content code { overflow-wrap: anywhere; }
