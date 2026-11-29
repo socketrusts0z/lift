@@ -70,7 +70,7 @@ function setDescription(set,exercise){
 }
 function renderSession(){const w=data.active;if(!w)return heading('Room for one more rep.','Start with a routine, or make it up as you go.')+empty('No workout in progress.','Your next session is one tap away.','<button class="primary" data-action="start-empty">Start empty workout</button> <button class="secondary" data-action="train">Choose a routine</button>');const stats=workoutStats(w);return `<section class="session-top"><div class="row wrap"><span class="eyebrow muted">WORKOUT IN PROGRESS</span><div class="actions"><button class="ghost" data-action="discard">Discard</button><button class="primary" data-action="finish">Finish workout</button></div></div><label class="session-title"><span class="sr-only">Workout name</span><input data-workout="name" value="${esc(w.name)}" maxlength="200"></label><div class="metrics"><div class="metric"><strong id="duration">${duration(w)}</strong><span>Duration</span></div><div class="metric"><strong id="completed-sets">${stats.sets}</strong><span>Sets completed</span></div><div class="metric"><strong id="total-volume">${num(displayWeight(stats.volume,unit()))} ${unit()}</strong><span>Working volume</span></div></div></section>
 ${w.exercises.map((e,index)=>exerciseCard(e,index)).join('')}${!w.exercises.length?empty('What are we training?','Add your first exercise to start logging sets.'):''}<button class="secondary" data-action="add-exercise" style="width:100%;margin-top:20px">+ Add exercises</button><label class="workout-note">Workout notes<textarea data-workout="notes" maxlength="10000" placeholder="Energy, technique, things to remember…">${esc(w.notes)}</textarea></label><p class="small muted" style="margin-top:15px">Every change is saved on this device. You can close the app and resume later.</p>`;}
-function exerciseCard(e,index){const previous=lastPerformance(e);const addedWeight=usesAddedWeight(e);const weight=e.mode==='weight'||addedWeight,reps=['weight','bodyweight'].includes(e.mode),distance=e.mode==='distance';return `<article class="exercise-card" data-exercise="${esc(e.id)}"><div class="exercise-header row"><div class="exercise-title"><span class="exercise-number">${String(index+1).padStart(2,'0')}</span><div><h3>${esc(e.name)}</h3><p class="small muted">${addedWeight?'Reps · added weight optional':MODES[e.mode]}</p></div></div><button class="icon-button" data-action="exercise-menu" data-id="${esc(e.id)}" aria-label="Options for ${esc(e.name)}">⋯</button></div><table class="set-table"><thead><tr><th>Set type</th><th class="previous">Previous</th>${weight?`<th>${addedWeight?'Added':'Weight'} (${unit()})</th>`:''}${distance?'<th>km</th>':''}<th>${reps?'Reps':'Seconds'}</th><th>Done</th></tr></thead><tbody>${e.sets.map((s,i)=>`<tr class="${s.done?'completed':''}" data-set="${esc(s.id)}"><td><select aria-label="${esc(e.name)} set ${i+1} type" data-field="type">${['working','warmup','drop','failure'].map(t=>`<option value="${t}" ${s.type===t?'selected':''}>${t==='working'?i+1:t==='warmup'?'Warm':t==='drop'?'Drop':'Fail'}</option>`).join('')}</select></td><td class="previous">${previous[i]?esc(setDescription(previous[i],e)):'—'}</td>${weight?`<td><input type="number" min="0" max="10000" step="any" inputmode="decimal" aria-label="${esc(e.name)} set ${i+1} ${addedWeight?'added weight':'weight'} ${unit()}" data-field="weight" value="${displayWeight(s.weight,unit())}" ${addedWeight?'placeholder="0"':''}></td>`:''}${distance?`<td><input type="number" min="0.001" max="100000" step="any" inputmode="decimal" aria-label="${esc(e.name)} set ${i+1} distance km" data-field="distance" value="${s.distance??''}"></td>`:''}<td><input type="number" min="1" max="${reps?10000:864000}" step="1" inputmode="numeric" aria-label="${esc(e.name)} set ${i+1} ${reps?'reps':'seconds'}" data-field="${reps?'reps':'seconds'}" value="${(reps?s.reps:s.seconds)??''}"></td><td><button class="check" data-action="complete-set" data-preserve-scroll aria-label="${s.done?'Uncheck':'Complete'} ${esc(e.name)} set ${i+1}" aria-pressed="${s.done}"><span class="check-mark" aria-hidden="true">✓</span></button></td></tr>`).join('')}</tbody></table><div class="exercise-footer"><div class="actions"><button class="ghost" data-action="add-set">+ Add set</button><button class="ghost" data-action="remove-set" aria-label="Remove last set of ${esc(e.name)}">− Last set</button></div><label>Rest <input type="number" min="0" max="3600" step="1" data-exercise-field="rest" value="${e.rest}" aria-label="Rest seconds for ${esc(e.name)}"> sec</label></div><textarea class="exercise-note" aria-label="Notes for ${esc(e.name)}" data-exercise-field="notes" placeholder="Exercise notes…" maxlength="10000">${esc(e.notes)}</textarea></article>`;}
+function exerciseCard(e,index){const previous=lastPerformance(e);const addedWeight=usesAddedWeight(e);const weight=e.mode==='weight'||addedWeight,reps=['weight','bodyweight'].includes(e.mode),distance=e.mode==='distance';return `<article class="exercise-card" data-exercise="${esc(e.id)}"><div class="exercise-header row"><div class="exercise-title"><span class="exercise-number">${String(index+1).padStart(2,'0')}</span><div><h3>${esc(e.name)}</h3><p class="small muted">${addedWeight?'Reps · added weight optional':MODES[e.mode]}</p></div></div><button class="icon-button" data-action="exercise-menu" data-id="${esc(e.id)}" aria-label="Options for ${esc(e.name)}">⋯</button></div><table class="set-table"><thead><tr><th>Set type</th><th class="previous">Previous</th>${weight?`<th>${addedWeight?'Added':'Weight'} (${unit()})</th>`:''}${distance?'<th>km</th>':''}<th>${reps?'Reps':'Seconds'}</th><th>Done</th></tr></thead><tbody>${e.sets.map((s,i)=>`<tr class="${s.done?'completed':''}" data-set="${esc(s.id)}"><td>${renderDropdown('set-type',e.name+' set '+(i+1)+' type',s.type,[['working','Working',i+1],['warmup','Warm-up','Warm'],['drop','Drop set','Drop'],['failure','Failure','Fail']],{compact:true})}</td><td class="previous">${previous[i]?esc(setDescription(previous[i],e)):'—'}</td>${weight?`<td><input type="number" min="0" max="10000" step="any" inputmode="decimal" aria-label="${esc(e.name)} set ${i+1} ${addedWeight?'added weight':'weight'} ${unit()}" data-field="weight" value="${displayWeight(s.weight,unit())}" ${addedWeight?'placeholder="0"':''}></td>`:''}${distance?`<td><input type="number" min="0.001" max="100000" step="any" inputmode="decimal" aria-label="${esc(e.name)} set ${i+1} distance km" data-field="distance" value="${s.distance??''}"></td>`:''}<td><input type="number" min="1" max="${reps?10000:864000}" step="1" inputmode="numeric" aria-label="${esc(e.name)} set ${i+1} ${reps?'reps':'seconds'}" data-field="${reps?'reps':'seconds'}" value="${(reps?s.reps:s.seconds)??''}"></td><td><button class="check" data-action="complete-set" data-preserve-scroll aria-label="${s.done?'Uncheck':'Complete'} ${esc(e.name)} set ${i+1}" aria-pressed="${s.done}"><span class="check-mark" aria-hidden="true">✓</span></button></td></tr>`).join('')}</tbody></table><div class="exercise-footer"><div class="actions"><button class="ghost" data-action="add-set">+ Add set</button><button class="ghost" data-action="remove-set" aria-label="Remove last set of ${esc(e.name)}">− Last set</button></div><label>Rest <input type="number" min="0" max="3600" step="1" data-exercise-field="rest" value="${e.rest}" aria-label="Rest seconds for ${esc(e.name)}"> sec</label></div><textarea class="exercise-note" aria-label="Notes for ${esc(e.name)}" data-exercise-field="notes" placeholder="Exercise notes…" maxlength="10000">${esc(e.notes)}</textarea></article>`;}
 function historyCard(w){const stats=workoutStats(w);return `<article class="history-entry"><details class="history-card"><summary><div class="row wrap"><div><p class="tiny muted">${esc(date(w.startedAt,{weekday:'short',month:'short',day:'numeric',year:'numeric'}))}</p><h3 class="text-break" style="margin:5px 0">${esc(w.name)}</h3><p class="small muted">${stats.minutes} min · ${stats.sets} sets · ${w.exercises.filter(e=>e.sets.some(s=>s.done)).length} exercises</p></div><span class="badge">${num(displayWeight(stats.volume,unit()))} ${unit()} volume</span></div></summary><div class="history-details">${w.notes?`<p class="small">${esc(w.notes)}</p>`:''}${w.exercises.filter(e=>e.sets.some(s=>s.done)).map(e=>`<div class="history-exercise"><h3>${esc(e.name)}</h3>${e.sets.filter(s=>s.done).map((s,i)=>`<div class="history-set">${i+1}. ${esc(setDescription(s,e))}${s.type!=='working'?' · '+esc(s.type):''}</div>`).join('')}${e.notes?`<p class="tiny muted">${esc(e.notes)}</p>`:''}</div>`).join('')}<div class="actions"><button class="secondary" data-action="repeat" data-id="${esc(w.id)}">Repeat workout</button><button class="ghost" data-action="workout-to-routine" data-id="${esc(w.id)}">Save as routine</button></div></div></details><div class="history-actions"><button class="danger" data-action="delete-workout" data-id="${esc(w.id)}" aria-label="Delete ${esc(w.name)} from ${esc(date(w.startedAt))}">Delete workout</button></div></article>`;}
 function renderHistory(){const filtered=[...data.workouts].sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)).filter(w=>(w.name+' '+w.exercises.map(e=>e.name).join(' ')).toLowerCase().includes(search.toLowerCase()));return heading('Work, recorded.',`${data.workouts.length} completed workout${data.workouts.length===1?'':'s'} on this device.`,`<div class="actions"><button class="secondary" data-action="export-history">Export JSON</button><button class="secondary" data-action="import">Import</button></div>`)+`<label style="margin-bottom:22px">Search history<input id="history-search" placeholder="Workout or exercise…" value="${esc(search)}" type="search"></label><div class="history-list" id="history-results">${filtered.map(historyCard).join('')||empty(data.workouts.length?'No matching workouts.':'A history worth building.','Completed workouts appear here, ready to repeat or export.','<button data-action="train">Go to training</button>')}</div>`;}
 const progressMetrics = {
@@ -146,8 +146,8 @@ function renderExerciseProgress(trained){
   return `<section class="panel section exercise-progress">
     <h2>Exercise progress</h2>
     <div class="progress-controls">
-      ${renderProgressPicker('progress-exercise','Exercise',selectedExercise,exercise.name,exerciseOptions)}
-      ${options.length?renderProgressPicker('progress-measure','Measure',selectedProgressMetric,progressMetricLabel(exercise,selectedProgressMetric),measureOptions):''}
+      ${renderDropdown('progress-exercise','Exercise',selectedExercise,exerciseOptions,{showLabel:true})}
+      ${options.length?renderDropdown('progress-measure','Measure',selectedProgressMetric,measureOptions,{showLabel:true}):''}
     </div>
     ${options.length?renderExerciseTrend(exercise,selectedProgressMetric):empty('No working sets yet.','Complete a set other than a warm-up to see this exercise’s trend.')}
   </section>`;
@@ -155,16 +155,33 @@ function renderExerciseProgress(trained){
 function progressMetricLabel(exercise,metric){
   return metric==='load'&&exercise.addedWeight?'Heaviest added weight':progressMetrics[metric][0];
 }
-function renderProgressPicker(id,label,selected,current,options){
-  return `<div class="progress-picker">
-    <span class="progress-picker-label" id="${id}-label">${label}</span>
-    <details id="${id}">
-      <summary aria-labelledby="${id}-label ${id}-value"><span id="${id}-value">${esc(current)}</span></summary>
-      <div class="progress-picker-options" role="group" aria-labelledby="${id}-label">
-        ${options.map(([value,name])=>`<button type="button" data-action="${id}" data-id="${esc(value)}" aria-pressed="${value===selected}">${esc(name)}</button>`).join('')}
+function renderDropdown(control,label,selected,options,{showLabel=false,compact=false}={}){
+  const [,name,short=name]=options.find(([value])=>value===selected);
+  const binding=control==='set-type'?'data-field="type"':control==='unit'?'data-setting="unit"':`id="${control}"`;
+  return `<div class="dropdown${compact?' dropdown-compact':''}">
+    ${showLabel?`<span class="dropdown-label">${esc(label)}</span>`:''}
+    <details data-dropdown="${control}" data-label="${esc(label)}">
+      <summary aria-label="${esc(label+': '+name)}"><span>${esc(short)}</span></summary>
+      <input type="hidden" ${binding} value="${esc(selected)}">
+      <div class="dropdown-options" role="group" aria-label="${esc(label)}">
+        ${options.map(([value,title,display=title])=>`<button type="button" data-action="dropdown-option" data-id="${esc(value)}" data-display="${esc(display)}" aria-pressed="${value===selected}">${esc(title)}</button>`).join('')}
       </div>
     </details>
   </div>`;
+}
+function chooseDropdownOption(button){
+  const dropdown=button.closest('[data-dropdown]');
+  const field=dropdown.querySelector('input');
+  const summary=dropdown.querySelector('summary');
+  dropdown.open=false;
+  summary.focus({preventScroll:true});
+  if(field.value===button.dataset.id)return;
+  dropdown.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed','false');
+  button.setAttribute('aria-pressed','true');
+  summary.querySelector('span').textContent=button.dataset.display;
+  summary.setAttribute('aria-label',dropdown.dataset.label+': '+button.textContent);
+  field.value=button.dataset.id;
+  field.dispatchEvent(new Event('input',{bubbles:true}));
 }
 function renderExerciseTrend(exercise,metric){
   const {sessions}=exercise;
@@ -295,7 +312,7 @@ function driveSetup(){
     if(connect&&!connect.hidden)connect.focus({preventScroll:true});
   });
 }
-function renderSettings(){return heading('Your training. Your data.','Workouts are saved on this device.')+`<div class="settings-grid"><section class="panel"><h2>Make it yours</h2><div class="setting-row row"><div><h3>Weight unit</h3><p class="small muted">Converts existing weight values.</p></div><label><span class="sr-only">Weight unit</span><select data-setting="unit"><option value="kg" ${unit()==='kg'?'selected':''}>Kilograms</option><option value="lb" ${unit()==='lb'?'selected':''}>Pounds</option></select></label></div>${themePicker()}<div class="setting-row row"><div><h3>Default rest</h3><p class="small muted">For newly added exercises.</p></div><label><span class="sr-only">Default rest seconds</span><input data-setting="rest" type="number" min="0" max="3600" step="1" style="width:100px" value="${data.settings.rest}"></label></div></section>
+function renderSettings(){return heading('Your training. Your data.','Workouts are saved on this device.')+`<div class="settings-grid"><section class="panel"><h2>Make it yours</h2><div class="setting-row row"><div><h3>Weight unit</h3><p class="small muted">Converts existing weight values.</p></div>${renderDropdown('unit','Weight unit',unit(),[['kg','Kilograms'],['lb','Pounds']])}</div>${themePicker()}<div class="setting-row row"><div><h3>Default rest</h3><p class="small muted">For newly added exercises.</p></div><label><span class="sr-only">Default rest seconds</span><input data-setting="rest" type="number" min="0" max="3600" step="1" style="width:100px" value="${data.settings.rest}"></label></div></section>
 ${renderDrivePanel()}<section class="panel"><h2>Backup & portability</h2><p class="small muted" style="margin:12px 0 20px">JSON backups include routines, settings, history, custom exercises, and your unfinished session. History JSON can be imported on another device.</p><div class="stack"><button class="primary" data-action="export-all">Export full backup · JSON</button><button class="secondary" data-action="export-history">Export history · JSON</button><button class="secondary" data-action="export-csv">Export history · CSV</button><button class="secondary" data-action="import">Import JSON backup or history</button></div><p class="tiny muted" style="margin-top:15px">CSV is for spreadsheets. Use JSON to restore data in Lift.</p></section>
 <section class="panel"><h2>Install on your phone</h2><p class="install-help">iPhone: open in Safari, tap Share, then Add to Home Screen.<br>Android: open in Chrome and choose Install app or Add to Home screen.</p>${deferredInstall?'<button class="primary" data-action="install" style="margin-top:15px">Install Lift</button>':''}<p class="install-help">After the first online visit, Lift can open and log workouts offline. Keep this same web address to retain access to its device storage.</p></section>
 <section class="panel"><h2>Keep your training safe</h2><div class="privacy-note" style="margin-top:15px">Lift saves workouts on this device. Optional Drive backups copy your data to your Google account. Clearing browser storage removes the local copy.</div><div class="actions" style="margin-top:16px"><button class="secondary" data-action="persist-storage">Protect local storage</button><button class="ghost" data-action="retry-save">Retry save</button></div><p class="tiny muted" id="storage-info" style="margin-top:10px">Persistent storage depends on your browser; backups remain essential.</p></section></div>`;}
@@ -379,29 +396,17 @@ function renderSetCompletion(button,done){
   if(!done)row.classList.remove('set-just-completed');
 }
 async function handleClick(e){
-const picker=$('.progress-picker details[open]');
-if(picker&&!picker.contains(e.target))picker.open=false;
+const openDropdown=$('[data-dropdown][open]');
+if(openDropdown&&!openDropdown.contains(e.target))openDropdown.open=false;
 const button=e.target.closest('[data-action]');if(!button)return;const action=button.dataset.action,id=button.dataset.id;try{
-if(action==='progress-exercise'||action==='progress-measure'){
-  const previous=action==='progress-exercise'?selectedExercise:selectedProgressMetric;
-  button.closest('details').open=false;
-  if(id!==previous){
-    if(action==='progress-exercise'){
-      selectedExercise=id;
-      selectedProgressMetric='';
-    }else selectedProgressMetric=id;
-    render();
-  }
-  $('#'+action+' summary').focus({preventScroll:true});
-  return;
-}
+if(action==='dropdown-option'){chooseDropdownOption(button);return;}
 if(action==='train')go('train');if(action==='resume')go('session');if(action==='start-empty')await begin();if(action==='start')await begin(data.routines.find(r=>r.id===id));
 if(action==='new-routine')routineEditor();if(action==='edit-routine')routineEditor(data.routines.find(r=>r.id===id));
 if(action==='close-modal')modal.close();if(action==='add-exercise')picker('workout');
 if(action==='routine-add'){captureRoutine();picker('routine');}
 if(action==='pick-exercise'){const item=library().find(e=>e.id===id);const exercise=newExercise(item);exercise.rest=data.settings.rest;if(pickerTarget==='routine')editRoutine.exercises.push(exercise);else{data.active.exercises.push(exercise);await persist();render();}button.textContent='Added · '+item.name;button.disabled=true;}
 if(action==='picker-done'){if(pickerTarget==='routine')drawRoutineEditor();else modal.close();}
-if(action==='custom-exercise'){openModal('Create an exercise',`<div class="form-grid"><label class="full">Exercise name<input id="custom-name" maxlength="200" placeholder="e.g. Bulgarian split squat"></label><label>Muscle group<input id="custom-muscle" maxlength="200" value="Custom"></label><label>How to track<select id="custom-mode">${Object.entries(MODES).map(([key,name])=>`<option value="${key}">${name}</option>`).join('')}</select></label></div><div class="dialog-actions"><button class="secondary" data-action="back-picker">Back</button><button class="primary" data-action="save-custom">Create & add</button></div>`);}
+if(action==='custom-exercise'){openModal('Create an exercise',`<div class="form-grid"><label class="full">Exercise name<input id="custom-name" maxlength="200" placeholder="e.g. Bulgarian split squat"></label><label>Muscle group<input id="custom-muscle" maxlength="200" value="Custom"></label>${renderDropdown('custom-mode','How to track','weight',Object.entries(MODES),{showLabel:true})}</div><div class="dialog-actions"><button class="secondary" data-action="back-picker">Back</button><button class="primary" data-action="save-custom">Create & add</button></div>`);}
 if(action==='back-picker')picker(pickerTarget);
 if(action==='save-custom'){const name=$('#custom-name').value.trim();if(!name)throw new Error('Give the exercise a name.');const item={id:uid(),name,muscle:$('#custom-muscle').value.trim()||'Custom',mode:$('#custom-mode').value};data.customExercises.push(item);const ex=newExercise(item);ex.rest=data.settings.rest;if(pickerTarget==='routine')editRoutine.exercises.push(ex);else data.active.exercises.push(ex);if(await persist()){render();if(pickerTarget==='routine')drawRoutineEditor();else modal.close();toast('Exercise added',{success:true});}}
 if(action==='routine-remove'||action==='routine-up'){captureRoutine();const i=editRoutine.exercises.findIndex(x=>x.id===id);if(action==='routine-remove')editRoutine.exercises.splice(i,1);else if(i>0)[editRoutine.exercises[i-1],editRoutine.exercises[i]]=[editRoutine.exercises[i],editRoutine.exercises[i-1]];drawRoutineEditor();}
@@ -474,7 +479,17 @@ persist();
 return true;
 }
 function captureSettings(){if(data&&view==='settings')document.querySelectorAll('[data-setting]').forEach(updateSettingControl);}
-function updateInput(e){const el=e.target;if(!data)return;try{if(el.dataset.setting){updateSettingControl(el);return;}if(el.id==='exercise-search'){$('#exercise-results').innerHTML=pickerResults(el.value);return;}if(el.id==='history-search'){search=el.value;$('#history-results').innerHTML=[...data.workouts].sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)).filter(w=>(w.name+' '+w.exercises.map(x=>x.name).join(' ')).toLowerCase().includes(search.toLowerCase())).map(historyCard).join('')||empty('No matching workouts.','Try another workout or exercise name.');return;}
+function updateInput(e){const el=e.target;if(!data)return;try{if(el.dataset.setting){updateSettingControl(el);return;}
+if(el.id==='progress-exercise'||el.id==='progress-measure'){
+  if(el.id==='progress-exercise'){
+    selectedExercise=el.value;
+    selectedProgressMetric='';
+  }else selectedProgressMetric=el.value;
+  render();
+  $('[data-dropdown="'+el.id+'"] summary').focus({preventScroll:true});
+  return;
+}
+if(el.id==='exercise-search'){$('#exercise-results').innerHTML=pickerResults(el.value);return;}if(el.id==='history-search'){search=el.value;$('#history-results').innerHTML=[...data.workouts].sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)).filter(w=>(w.name+' '+w.exercises.map(x=>x.name).join(' ')).toLowerCase().includes(search.toLowerCase())).map(historyCard).join('')||empty('No matching workouts.','Try another workout or exercise name.');return;}
 if(el.dataset.workout&&data.active){data.active[el.dataset.workout]=el.value;persist();}
 if(el.dataset.field&&data.active){const {exercise,set}=setFromElement(el);if(!set)return;const key=el.dataset.field;if(key==='type')set.type=el.value;else{if(el.value!==''&&(!el.validity.valid||!Number.isFinite(Number(el.value)))){el.setAttribute('aria-invalid','true');return;}el.removeAttribute('aria-invalid');set[key]=el.value===''?null:key==='weight'?toKg(el.value,unit()):Number(el.value);}if(set.done&&!validSet(set,exercise.mode)){set.done=false;renderSetCompletion(el.closest('tr').querySelector('.check'),false);}persist();updateMetrics();}
 if(el.dataset.exerciseField&&data.active){const ex=findExercise(el);const key=el.dataset.exerciseField;if(key==='rest'&&(!el.validity.valid||el.value===''))return;ex[key]=key==='rest'?Number(el.value):el.value;persist();}
@@ -485,9 +500,9 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>
   if(data?.settings.theme==='system')applyTheme();
 });
 installKeyboardHandling(window,document);
-main.addEventListener('keydown',event=>{
+document.addEventListener('keydown',event=>{
   if(event.key!=='Escape')return;
-  const picker=event.target.closest('.progress-picker details[open]');
+  const picker=event.target.closest('[data-dropdown][open]');
   if(!picker)return;
   event.preventDefault();
   picker.open=false;
@@ -496,6 +511,6 @@ main.addEventListener('keydown',event=>{
 $('#modal-close').onclick=()=>modal.close();document.addEventListener('click',handleClick);document.addEventListener('input',updateInput);document.addEventListener('change',updateChange);window.addEventListener('hashchange',()=>{if(data){captureSettings();render();window.scrollTo(0,0);}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){updateTimers();showDriveState();void drive.flush();}});window.addEventListener('beforeunload',e=>{if(drive.state().busy||saveFailed||$('#save-status').textContent==='Saving on device…'){e.preventDefault();e.returnValue='';}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;if(data&&view==='settings')render();});
 window.addEventListener('online',()=>{$('#connection').textContent='On-device storage';void drive.flush();});window.addEventListener('offline',()=>$('#connection').textContent='Offline · Ready to train');
-async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=26',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
+async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=27',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
 // A single writer prevents two tabs from overwriting each other's local history.
 if(navigator.locks){navigator.locks.request('lift-single-writer',{ifAvailable:true},async lock=>{if(!lock){main.innerHTML=empty('Lift is open in another tab.','Use the other tab, or close it and reload this page.');updateSaveStatus('Another tab is active');return;}lockHeld=true;await init();await new Promise(()=>{});}).catch(e=>error(e.message));}else init();
