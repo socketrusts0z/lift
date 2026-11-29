@@ -349,3 +349,43 @@ dialog::backdrop { background: #0b1e1680; }
 
 #drive-setup-error{color:var(--danger);overflow-wrap:anywhere}
 #drive-setup-error:not(:empty){margin-top:6px}
+
+.progress-note { margin-block: 8px 0; }
+.progress-insights {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.progress-insights h3 { margin-top: 20px; }
+.progress-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.progress-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.progress-list strong { font-weight: 600; }
+.progress-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.progress-controls select { width: 100%; min-width: 0; font-size: max(16px, 1rem); }
+.exercise-progress .progress-table { table-layout: fixed; overflow-wrap: anywhere; }
+.exercise-progress .progress-table :is(th,td):last-child { text-align: right; }
+.exercise-progress .chart text { font-size: 14px; }
+@media (max-width: 540px) {
+  .progress-insights { grid-template-columns: 1fr; }
+  .exercise-progress .progress-table th,
+  .exercise-progress .progress-table td { padding-inline: 4px; font-size: .8rem; }
+}

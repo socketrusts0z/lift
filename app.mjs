@@ -1,11 +1,12 @@
 import {createDriveBackup,loadDriveSignIn} from './drive.mjs?v=23';
 import {installKeyboardHandling} from './keyboard.mjs?v=9';
 import {LIBRARY,MODES,uid,clone,newSet,newExercise,initialData,startWorkout,validSet,workoutStats,displayWeight,toKg,validateData,mergeData,toCSV,removeWorkout,usesAddedWeight,THEMES,nextRoutine,routineForWorkout} from './model.mjs?v=21';
+import {summarizeProgress} from './progress.mjs?v=24';
 import {readData,writeData} from './storage.mjs';
 const $=s=>document.querySelector(s), main=$('#main'), modal=$('#modal');
 const drive=createDriveBackup({getBackup:()=>serializeBackup(),onChange:showDriveState});
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let data,view='',saveQueue=Promise.resolve(),saveFailed=false,saveVersion=0,editRoutine=null,pickerTarget=null,pendingImport=null,selectedExercise='bench',search='',deferredInstall=null,toastTimeout,lockHeld=false;
+let data,view='',saveQueue=Promise.resolve(),saveFailed=false,saveVersion=0,editRoutine=null,pickerTarget=null,pendingImport=null,selectedExercise='',selectedProgressMetric='',search='',deferredInstall=null,toastTimeout,lockHeld=false;
 const names={train:['◫','Train'],session:['▷','Workout'],history:['▤','History'],progress:['↗','Progress'],settings:['⚙','Settings']};
 const date=(s,opts={month:'short',day:'numeric'})=>new Date(s).toLocaleDateString(undefined,opts);
 const num=v=>new Intl.NumberFormat(undefined,{maximumFractionDigits:1}).format(v);
@@ -72,8 +73,130 @@ ${w.exercises.map((e,index)=>exerciseCard(e,index)).join('')}${!w.exercises.leng
 function exerciseCard(e,index){const previous=lastPerformance(e);const addedWeight=usesAddedWeight(e);const weight=e.mode==='weight'||addedWeight,reps=['weight','bodyweight'].includes(e.mode),distance=e.mode==='distance';return `<article class="exercise-card" data-exercise="${esc(e.id)}"><div class="exercise-header row"><div class="exercise-title"><span class="exercise-number">${String(index+1).padStart(2,'0')}</span><div><h3>${esc(e.name)}</h3><p class="small muted">${addedWeight?'Reps · added weight optional':MODES[e.mode]}</p></div></div><button class="icon-button" data-action="exercise-menu" data-id="${esc(e.id)}" aria-label="Options for ${esc(e.name)}">⋯</button></div><table class="set-table"><thead><tr><th>Set type</th><th class="previous">Previous</th>${weight?`<th>${addedWeight?'Added':'Weight'} (${unit()})</th>`:''}${distance?'<th>km</th>':''}<th>${reps?'Reps':'Seconds'}</th><th>Done</th></tr></thead><tbody>${e.sets.map((s,i)=>`<tr class="${s.done?'completed':''}" data-set="${esc(s.id)}"><td><select aria-label="${esc(e.name)} set ${i+1} type" data-field="type">${['working','warmup','drop','failure'].map(t=>`<option value="${t}" ${s.type===t?'selected':''}>${t==='working'?i+1:t==='warmup'?'Warm':t==='drop'?'Drop':'Fail'}</option>`).join('')}</select></td><td class="previous">${previous[i]?esc(setDescription(previous[i],e)):'—'}</td>${weight?`<td><input type="number" min="0" max="10000" step="any" inputmode="decimal" aria-label="${esc(e.name)} set ${i+1} ${addedWeight?'added weight':'weight'} ${unit()}" data-field="weight" value="${displayWeight(s.weight,unit())}" ${addedWeight?'placeholder="0"':''}></td>`:''}${distance?`<td><input type="number" min="0.001" max="100000" step="any" inputmode="decimal" aria-label="${esc(e.name)} set ${i+1} distance km" data-field="distance" value="${s.distance??''}"></td>`:''}<td><input type="number" min="1" max="${reps?10000:864000}" step="1" inputmode="numeric" aria-label="${esc(e.name)} set ${i+1} ${reps?'reps':'seconds'}" data-field="${reps?'reps':'seconds'}" value="${(reps?s.reps:s.seconds)??''}"></td><td><button class="check" data-action="complete-set" data-preserve-scroll aria-label="${s.done?'Uncheck':'Complete'} ${esc(e.name)} set ${i+1}" aria-pressed="${s.done}"><span class="check-mark" aria-hidden="true">✓</span></button></td></tr>`).join('')}</tbody></table><div class="exercise-footer"><div class="actions"><button class="ghost" data-action="add-set">+ Add set</button><button class="ghost" data-action="remove-set" aria-label="Remove last set of ${esc(e.name)}">− Last set</button></div><label>Rest <input type="number" min="0" max="3600" step="1" data-exercise-field="rest" value="${e.rest}" aria-label="Rest seconds for ${esc(e.name)}"> sec</label></div><textarea class="exercise-note" aria-label="Notes for ${esc(e.name)}" data-exercise-field="notes" placeholder="Exercise notes…" maxlength="10000">${esc(e.notes)}</textarea></article>`;}
 function historyCard(w){const stats=workoutStats(w);return `<article class="history-entry"><details class="history-card"><summary><div class="row wrap"><div><p class="tiny muted">${esc(date(w.startedAt,{weekday:'short',month:'short',day:'numeric',year:'numeric'}))}</p><h3 class="text-break" style="margin:5px 0">${esc(w.name)}</h3><p class="small muted">${stats.minutes} min · ${stats.sets} sets · ${w.exercises.filter(e=>e.sets.some(s=>s.done)).length} exercises</p></div><span class="badge">${num(displayWeight(stats.volume,unit()))} ${unit()} volume</span></div></summary><div class="history-details">${w.notes?`<p class="small">${esc(w.notes)}</p>`:''}${w.exercises.filter(e=>e.sets.some(s=>s.done)).map(e=>`<div class="history-exercise"><h3>${esc(e.name)}</h3>${e.sets.filter(s=>s.done).map((s,i)=>`<div class="history-set">${i+1}. ${esc(setDescription(s,e))}${s.type!=='working'?' · '+esc(s.type):''}</div>`).join('')}${e.notes?`<p class="tiny muted">${esc(e.notes)}</p>`:''}</div>`).join('')}<div class="actions"><button class="secondary" data-action="repeat" data-id="${esc(w.id)}">Repeat workout</button><button class="ghost" data-action="workout-to-routine" data-id="${esc(w.id)}">Save as routine</button></div></div></details><div class="history-actions"><button class="danger" data-action="delete-workout" data-id="${esc(w.id)}" aria-label="Delete ${esc(w.name)} from ${esc(date(w.startedAt))}">Delete workout</button></div></article>`;}
 function renderHistory(){const filtered=[...data.workouts].sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)).filter(w=>(w.name+' '+w.exercises.map(e=>e.name).join(' ')).toLowerCase().includes(search.toLowerCase()));return heading('Work, recorded.',`${data.workouts.length} completed workout${data.workouts.length===1?'':'s'} on this device.`,`<div class="actions"><button class="secondary" data-action="export-history">Export JSON</button><button class="secondary" data-action="import">Import</button></div>`)+`<label style="margin-bottom:22px">Search history<input id="history-search" placeholder="Workout or exercise…" value="${esc(search)}" type="search"></label><div class="history-list" id="history-results">${filtered.map(historyCard).join('')||empty(data.workouts.length?'No matching workouts.':'A history worth building.','Completed workouts appear here, ready to repeat or export.','<button data-action="train">Go to training</button>')}</div>`;}
-function renderProgress(){const total=data.workouts.reduce((a,w)=>a+workoutStats(w).sets,0);const trained=library().filter(e=>data.workouts.some(w=>w.exercises.some(x=>x.exerciseId===e.id&&x.sets.some(s=>s.done))));if(!trained.some(e=>e.id===selectedExercise)&&trained[0])selectedExercise=trained[0].id;const ex=library().find(e=>e.id===selectedExercise);const sessions=[...data.workouts].sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt)).flatMap(w=>{const es=w.exercises.filter(e=>e.exerciseId===selectedExercise);const sets=es.flatMap(e=>e.sets).filter(s=>s.done&&s.type!=='warmup');if(!sets.length)return [];const exercise=es[0];const {mode}=exercise;const metric=s=>mode==='weight'?s.weight:mode==='bodyweight'?s.reps:mode==='duration'?s.seconds:s.distance;const best=sets.reduce((a,b)=>metric(b)>metric(a)?b:a);const addedWeight=usesAddedWeight(exercise)?sets.reduce((max,set)=>Math.max(max,set.weight??0),0):0;return [{w,sets,exercise,best,value:metric(best),addedWeight}];});const best=sessions.length?Math.max(...sessions.map(s=>s.value)):0;const heaviestAdded=sessions.reduce((max,session)=>Math.max(max,session.addedWeight),0);const mode=sessions[0]?.exercise.mode||ex?.mode;const label=mode==='weight'?'Heaviest working set':mode==='bodyweight'?'Most reps in a set':mode==='duration'?'Longest set':'Longest distance';const metricUnit=mode==='weight'?unit():mode==='bodyweight'?'reps':mode==='duration'?'sec':'km';return heading('Stronger over time.','Small steps. A longer view.')+`<div class="progress-grid"><div class="panel"><span class="small muted">Workouts</span><strong>${data.workouts.length}</strong></div><div class="panel"><span class="small muted">Completed sets</span><strong>${total}</strong></div><div class="panel"><span class="small muted">Exercises trained</span><strong>${trained.length}</strong></div></div><div class="section panel"><div class="row wrap"><h2>Exercise progress</h2><label><span class="sr-only">Exercise</span><select id="progress-exercise">${trained.length?trained.map(e=>`<option value="${esc(e.id)}" ${e.id===selectedExercise?'selected':''}>${esc(e.name)}</option>`).join(''):'<option>No exercise history yet</option>'}</select></label></div>${sessions.length?`<div class="metrics exercise-progress-metrics"><div class="metric"><span>${label}</span><strong>${num(mode==='weight'?displayWeight(best,unit()):best)} ${metricUnit}</strong></div>${heaviestAdded>0?`<div class="metric"><span>Heaviest added weight</span><strong>+${num(displayWeight(heaviestAdded,unit()))} ${unit()}</strong></div>`:''}<div class="metric"><span>Sessions</span><strong>${sessions.length}</strong></div></div>${progressChart(sessions,mode,metricUnit)}<table class="progress-table"><thead><tr><th>Date</th><th>Working sets</th><th>Best set</th></tr></thead><tbody>${sessions.slice(-12).reverse().map(s=>`<tr><td>${date(s.w.startedAt)}</td><td>${s.sets.length}</td><td>${esc(setDescription(s.best,s.exercise))}</td></tr>`).join('')}</tbody></table>`:empty('Your progress starts with a workout.','Log a few sessions to see your exercise trends and personal bests.')}</div><p class="small muted section">Warm-up sets are excluded from working volume and exercise records. For pull-ups, working volume counts the added weight.</p>`;}
-function progressChart(sessions,mode,label){const rows=sessions.slice(-20),values=rows.map(s=>mode==='weight'?displayWeight(s.value,unit()):s.value),max=Math.max(...values,1)*1.15;const w=640,h=210,left=50,right=25,top=15,bottom=35;const t0=Date.parse(rows[0].w.startedAt),t1=Date.parse(rows.at(-1).w.startedAt);const x=s=>t1===t0?(w+left-right)/2:left+(Date.parse(s.w.startedAt)-t0)/(t1-t0)*(w-left-right),y=v=>h-bottom-v/max*(h-top-bottom);return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)} trend across your last ${rows.length} sessions"><title>Best set by session in ${esc(label)}</title>${[0,.5,1].map(f=>`<line class="grid" x1="${left}" x2="${w-right}" y1="${y(f*max)}" y2="${y(f*max)}"/><text x="${left-8}" y="${y(f*max)+4}" text-anchor="end">${num(f*max)}</text>`).join('')}<polyline class="trend" points="${rows.map((s,i)=>x(s)+','+y(values[i])).join(' ')}"/>${rows.map((s,i)=>`<circle class="point" cx="${x(s)}" cy="${y(values[i])}" r="4"><title>${esc(date(s.w.startedAt))}: ${num(values[i])} ${esc(label)}</title></circle>`).join('')}<text x="${left}" y="${h-8}">${esc(date(rows[0].w.startedAt))}</text>${rows.length>1?`<text x="${w-right}" y="${h-8}" text-anchor="end">${esc(date(rows.at(-1).w.startedAt))}</text>`:''}</svg>`;}
+const progressMetrics = {
+  estimate: ['Estimated 1-rep max','load'],
+  load: ['Heaviest set','load'],
+  volume: ['Working volume','volume'],
+  bestReps: ['Most reps in a set','reps'],
+  reps: ['Total reps','reps'],
+  bestTime: ['Longest set','time'],
+  time: ['Total time','time'],
+  bestDistance: ['Longest distance in a set','distance'],
+  distance: ['Total distance','distance'],
+  sets: ['Working sets','sets']
+};
+function progressValue(value,metric){
+  if(value===undefined)return '—';
+  const kind=progressMetrics[metric][1];
+  if(kind==='time')return fmtTime(value);
+  if(kind==='load'||kind==='volume')return `${num(displayWeight(value,unit()))} ${unit()}${kind==='volume'?'·reps':''}`;
+  return `${num(value)}${kind==='distance'?' km':kind==='reps'?' reps':''}`;
+}
+function renderProgress(){
+  const summary=summarizeProgress(data.workouts,data.routines);
+  const title=heading('Stronger over time.','Training averages use the last 28 days. Exercise trends use your saved history.');
+  if(!summary.workouts)return title+empty('Your progress starts with a workout.','Finish a workout to see your training averages and exercise trends.','<button class="primary" data-action="train">Go to training</button>');
+  const minuteLabel=minutes=>minutes===null?'—':minutes>0&&minutes<1?'<1 min':`${num(Math.round(minutes))} min`;
+  const totals=[
+    ['Workouts per week',num(summary.weeklyWorkouts)],
+    ['Average workout time',minuteLabel(summary.averageMinutes)],
+    ['Workout time per week',minuteLabel(summary.weeklyMinutes)],
+    ['Workouts logged',num(summary.workouts)],
+    ['Completed sets',num(summary.sets)],
+    ['Exercises trained',num(summary.trained.length)]
+  ];
+  const grid=totals.map(([label,value])=>`<div class="panel"><span class="small muted">${label}</span><strong>${esc(value)}</strong></div>`).join('');
+  return title+`<div class="progress-grid">${grid}</div>
+    <p class="small muted progress-note">Workout time runs from start to finish, including any time you leave a workout open. Logged totals cover all time.</p>
+    ${renderExerciseProgress(summary.trained)}
+    <div class="section progress-insights">
+      ${renderPopularExercises(summary.popular)}
+      ${renderTrainingFocus(summary)}
+    </div>`;
+}
+function renderPopularExercises(exercises){
+  return `<section class="panel"><h2>Most trained exercises</h2>
+    <p class="small muted progress-note">Ranked by workouts in the last 28 days, then by working sets.</p>
+    ${exercises.length?`<ol class="progress-list">${exercises.map(exercise=>`<li><strong>${esc(exercise.name)}</strong><span class="small muted">${exercise.recentSessions} ${exercise.recentSessions===1?'workout':'workouts'} · ${exercise.recentSets} ${exercise.recentSets===1?'set':'sets'}</span></li>`).join('')}</ol>`:'<p class="small muted">Log a working set to start your ranking.</p>'}
+  </section>`;
+}
+function renderTrainingFocus({declines,missed}){
+  const lower=declines.map(({exercise,metric,change,addedLoad})=>{
+    const label=addedLoad===null?progressMetrics[metric][0]:addedLoad===0?'Reps at bodyweight':`Reps at +${num(displayWeight(addedLoad,unit()))} ${unit()}`;
+    return `<li><strong>${esc(exercise.name)}</strong><span class="small muted">${esc(label)} down ${num(-change*100)}%</span></li>`;
+  }).join('');
+  const gaps=missed.map(exercise=>`<li><strong>${esc(exercise.name)}</strong><span class="small muted">${esc(exercise.routine)}</span></li>`).join('');
+  return `<section class="panel"><h2>What to review</h2>
+    <h3>Recent performance dips</h3>
+    <p class="small muted progress-note">Compares the latest two sessions with the two before them and flags dips of 5% or more. All four must be within 56 days, with at least one in the last 28.</p>
+    ${lower?`<ul class="progress-list">${lower}</ul><p class="small muted progress-note">If the dip was unplanned, check your recent sets before increasing the load.</p>`:'<p class="small muted">No dips flagged from four comparable sessions.</p>'}
+    <h3>Routine exercises missed</h3>
+    ${gaps?`<p class="small muted progress-note">These have no working sets in the last 28 days. Revisit them if they still fit your plan.</p><ul class="progress-list">${gaps}</ul>`:'<p class="small muted">No routine exercises to flag from recent history.</p>'}
+  </section>`;
+}
+function renderExerciseProgress(trained){
+  const exercise=trained.find(item=>item.key===selectedExercise)??trained[0];
+  if(!exercise)return '';
+  selectedExercise=exercise.key;
+  const {sessions}=exercise;
+  const options=Object.keys(progressMetrics).filter(metric=>sessions.some(session=>session.metrics[metric]!==undefined));
+  if(!options.includes(selectedProgressMetric))selectedProgressMetric=options[0];
+  const exerciseOptions=trained.map(item=>`<option value="${esc(item.key)}" ${item===exercise?'selected':''}>${esc(item.name)}</option>`).join('');
+  return `<section class="panel section exercise-progress">
+    <h2>Exercise progress</h2>
+    <div class="progress-controls">
+      <label>Exercise<select id="progress-exercise">${exerciseOptions}</select></label>
+      ${options.length?`<label>Measure<select id="progress-metric">${options.map(metric=>`<option value="${metric}" ${metric===selectedProgressMetric?'selected':''}>${metric==='load'&&exercise.addedWeight?'Heaviest added weight':progressMetrics[metric][0]}</option>`).join('')}</select></label>`:''}
+    </div>
+    ${options.length?renderExerciseTrend(exercise,selectedProgressMetric):empty('No working sets yet.','Complete a set other than a warm-up to see this exercise’s trend.')}
+  </section>`;
+}
+function renderExerciseTrend(exercise,metric){
+  const {sessions}=exercise;
+  const label=metric==='load'&&exercise.addedWeight?'Heaviest added weight':progressMetrics[metric][0];
+  const latest=sessions.at(-1).metrics[metric];
+  const best=sessions.reduce((max,session)=>Math.max(max,session.metrics[metric]??0),0);
+  const time=progressMetrics[metric][1]==='time';
+  const metrics= [
+    ['Latest workout',progressValue(latest,metric)],
+    ['History best',progressValue(best,metric)],
+    ['Workouts logged',num(sessions.length)]
+  ].map(([title,value])=>`<div class="metric"><span>${title}</span><strong>${value}</strong></div>`).join('');
+  const hasBestSet=sessions.some(session=>session.bestSet[metric]);
+  const rows=sessions.slice(-12).reverse().map(session=>`<tr>
+    <td>${esc(date(session.startedAt))}</td><td>${progressValue(session.metrics[metric],metric)}</td>
+    ${hasBestSet?`<td>${session.bestSet[metric]?esc(setDescription(session.bestSet[metric],exercise)):'—'}</td>`:''}
+  </tr>`).join('');
+  const explanation=metric==='estimate'?'Estimated from sets of 1–10 reps, excluding drop sets. Changes in effort can affect the estimate.'
+    :metric==='volume'?(exercise.addedWeight?'Adds up added weight × reps for each set.':'Adds up weight × reps for each set.')
+      :metric==='bestReps'&&exercise.addedWeight?'Rep counts can vary with added weight. Check the corresponding set below.':'';
+  return `<div class="metrics exercise-progress-metrics">${metrics}</div>
+    ${progressChart(sessions.slice(-20),metric,label,time)}
+    ${explanation?`<p class="small muted progress-note">${explanation}</p>`:''}
+    <table class="progress-table"><thead><tr><th scope="col">Date</th><th scope="col">${label}</th>${hasBestSet?'<th scope="col">Set</th>':''}</tr></thead><tbody>${rows}</tbody></table>
+    <p class="small muted progress-note">Exercise trends exclude warm-up sets.</p>`;
+}
+function progressChart(rows,metric,label,time){
+  const points=rows.filter(session=>session.metrics[metric]!==undefined).map(session=>({
+    startedAt:session.startedAt,
+    value:['load','volume'].includes(progressMetrics[metric][1])?displayWeight(session.metrics[metric],unit()):session.metrics[metric]
+  }));
+  if(!points.length)return '<p class="small muted">This measure has no values in your last 20 workouts for this exercise.</p>';
+  const axis=value=>time?fmtTime(value):new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(value);
+  const max=Math.max(1,...points.map(point=>point.value))*1.12;
+  const w=480,h=180,left=54,right=18,top=16,bottom=30;
+  const first=points[0].startedAt,last=points.at(-1).startedAt;
+  const t0=Date.parse(first),t1=Date.parse(last);
+  const x=point=>t1===t0?(w+left-right)/2:left+(Date.parse(point.startedAt)-t0)/(t1-t0)*(w-left-right);
+  const y=value=>h-bottom-value/max*(h-top-bottom);
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)} across ${points.length} recent logged workouts">
+    ${[0,.5,1].map(f=>`<line class="grid" x1="${left}" x2="${w-right}" y1="${y(f*max)}" y2="${y(f*max)}"/><text x="${left-8}" y="${y(f*max)+4}" text-anchor="end">${axis(f*max)}</text>`).join('')}
+    <polyline class="trend" points="${points.map(point=>x(point)+','+y(point.value)).join(' ')}"/>
+    ${points.map(point=>`<circle class="point" cx="${x(point)}" cy="${y(point.value)}" r="3.5"><title>${esc(date(point.startedAt))} · ${esc(time?fmtTime(point.value):num(point.value))}</title></circle>`).join('')}
+    <text x="${left}" y="${h-8}">${esc(date(first))}</text>
+    ${t1!==t0?`<text x="${w-right}" y="${h-8}" text-anchor="end">${esc(date(last))}</text>`:''}
+  </svg>`;
+}
 function themePicker(){
   const options=Object.entries(THEMES).map(([id,name])=>`
     <label class="theme-choice">
@@ -325,7 +448,13 @@ if(el.dataset.workout&&data.active){data.active[el.dataset.workout]=el.value;per
 if(el.dataset.field&&data.active){const {exercise,set}=setFromElement(el);if(!set)return;const key=el.dataset.field;if(key==='type')set.type=el.value;else{if(el.value!==''&&(!el.validity.valid||!Number.isFinite(Number(el.value)))){el.setAttribute('aria-invalid','true');return;}el.removeAttribute('aria-invalid');set[key]=el.value===''?null:key==='weight'?toKg(el.value,unit()):Number(el.value);}if(set.done&&!validSet(set,exercise.mode)){set.done=false;renderSetCompletion(el.closest('tr').querySelector('.check'),false);}persist();updateMetrics();}
 if(el.dataset.exerciseField&&data.active){const ex=findExercise(el);const key=el.dataset.exerciseField;if(key==='rest'&&(!el.validity.valid||el.value===''))return;ex[key]=key==='rest'?Number(el.value):el.value;persist();}
 }catch(err){toast(err.message);}}
-async function updateChange(e){const el=e.target;try{if(el.id==='drive-auto'){drive.setAuto(el.checked);return;}if(el.dataset.setting){if(el.dataset.setting==='rest'&&(el.value===''||!el.validity.valid)){toast('Use 0–3600 seconds');return;}updateSettingControl(el);return;}if(el.id==='progress-exercise'){selectedExercise=el.value;render();}if(el.id==='import-file'){const file=el.files?.[0];if(!file)return;if(file.size>50*1024*1024)throw new Error('Choose a backup smaller than 50 MB.');pendingImport=validateData(JSON.parse(await file.text()));$('#import-preview').innerHTML=`<div class="privacy-note"><strong>Ready to import</strong><p>${pendingImport.workouts.length} workouts · ${pendingImport.routines.length} routines · ${pendingImport.customExercises.length} custom exercises${pendingImport.active?' · 1 unfinished session':''}</p></div><p class="small muted" style="margin-top:12px">Merge adds missing records and keeps existing records with the same ID. It keeps your settings and current unfinished workout.</p><div class="dialog-actions"><button class="secondary" data-action="import-replace">Replace all data…</button><button class="primary" data-action="import-merge">Merge into device</button></div>`;}}
+async function updateChange(e){const el=e.target;try{if(el.id==='drive-auto'){drive.setAuto(el.checked);return;}if(el.dataset.setting){if(el.dataset.setting==='rest'&&(el.value===''||!el.validity.valid)){toast('Use 0–3600 seconds');return;}updateSettingControl(el);return;}if(el.id==='progress-exercise'||el.id==='progress-metric'){
+  if(el.id==='progress-exercise'){selectedExercise=el.value;selectedProgressMetric='';}
+  else selectedProgressMetric=el.value;
+  render();
+  $('#'+el.id).focus({preventScroll:true});
+  return;
+}if(el.id==='import-file'){const file=el.files?.[0];if(!file)return;if(file.size>50*1024*1024)throw new Error('Choose a backup smaller than 50 MB.');pendingImport=validateData(JSON.parse(await file.text()));$('#import-preview').innerHTML=`<div class="privacy-note"><strong>Ready to import</strong><p>${pendingImport.workouts.length} workouts · ${pendingImport.routines.length} routines · ${pendingImport.customExercises.length} custom exercises${pendingImport.active?' · 1 unfinished session':''}</p></div><p class="small muted" style="margin-top:12px">Merge adds missing records and keeps existing records with the same ID. It keeps your settings and current unfinished workout.</p><div class="dialog-actions"><button class="secondary" data-action="import-replace">Replace all data…</button><button class="primary" data-action="import-merge">Merge into device</button></div>`;}}
 catch(err){pendingImport=null;if($('#import-preview'))$('#import-preview').textContent='Import rejected: '+err.message;else toast(err.message);}}
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{
   if(data?.settings.theme==='system')applyTheme();
@@ -334,6 +463,6 @@ installKeyboardHandling(window,document);
 $('#modal-close').onclick=()=>modal.close();document.addEventListener('click',handleClick);document.addEventListener('input',updateInput);document.addEventListener('change',updateChange);window.addEventListener('hashchange',()=>{if(data){captureSettings();render();window.scrollTo(0,0);}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){updateTimers();showDriveState();void drive.flush();}});window.addEventListener('beforeunload',e=>{if(drive.state().busy||saveFailed||$('#save-status').textContent==='Saving on device…'){e.preventDefault();e.returnValue='';}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;if(data&&view==='settings')render();});
 window.addEventListener('online',()=>{$('#connection').textContent='On-device storage';void drive.flush();});window.addEventListener('offline',()=>$('#connection').textContent='Offline · Ready to train');
-async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=23',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
+async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=24',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
 // A single writer prevents two tabs from overwriting each other's local history.
 if(navigator.locks){navigator.locks.request('lift-single-writer',{ifAvailable:true},async lock=>{if(!lock){main.innerHTML=empty('Lift is open in another tab.','Use the other tab, or close it and reload this page.');updateSaveStatus('Another tab is active');return;}lockHeld=true;await init();await new Promise(()=>{});}).catch(e=>error(e.message));}else init();
