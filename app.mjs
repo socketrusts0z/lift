@@ -1,4 +1,4 @@
-import {createDriveBackup,loadDriveSignIn} from './drive.mjs?v=22';
+import {createDriveBackup,loadDriveSignIn} from './drive.mjs?v=23';
 import {installKeyboardHandling} from './keyboard.mjs?v=9';
 import {LIBRARY,MODES,uid,clone,newSet,newExercise,initialData,startWorkout,validSet,workoutStats,displayWeight,toKg,validateData,mergeData,toCSV,removeWorkout,usesAddedWeight,THEMES,nextRoutine,routineForWorkout} from './model.mjs?v=21';
 import {readData,writeData} from './storage.mjs';
@@ -130,12 +130,32 @@ function showDriveState(state=drive.state()){
   status.textContent=(state.message||details)+backup;
 }
 function driveSetup(){
-  openModal('Set up Google Drive',`<div class="stack">
+  openModal('Set up Google Drive',`<form novalidate><div class="stack">
     <p class="small muted">Enable the Google Drive API in a Google Cloud project. Configure the OAuth consent screen and use this authorized JavaScript origin for your Web application client:</p>
     <code>${esc(location.origin)}</code>
-    <label>Public OAuth client ID<input id="drive-client-id" type="text" autocomplete="off" spellcheck="false" value="${esc(drive.state().clientId)}"></label>
+    <div>
+      <label>Public OAuth client ID<input id="drive-client-id" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="drive-setup-error" value="${esc(drive.state().clientId)}"></label>
+      <p id="drive-setup-error" class="small" role="alert"></p>
+    </div>
     <a class="small" href="https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid" target="_blank" rel="noopener noreferrer">Google OAuth setup guide</a>
-  </div><div class="dialog-actions"><button class="secondary" data-action="close-modal">Cancel</button><button class="primary" data-action="drive-configure">Save setup</button></div>`);
+  </div><div class="dialog-actions"><button type="button" class="secondary" data-action="close-modal">Cancel</button><button type="submit" class="primary">Save setup</button></div></form>`);
+  const form=modal.querySelector('form');
+  const input=form.querySelector('#drive-client-id');
+  const feedback=form.querySelector('#drive-setup-error');
+  input.addEventListener('input',()=>{feedback.textContent='';});
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    try{
+      drive.configure(input.value);
+    }catch(error){
+      feedback.textContent=error.message;
+      feedback.scrollIntoView({block:'nearest'});
+      return;
+    }
+    modal.close();
+    const connect=$('#drive-connect');
+    if(connect&&!connect.hidden)connect.focus({preventScroll:true});
+  });
 }
 function renderSettings(){return heading('Your training. Your data.','Workouts are saved on this device.')+`<div class="settings-grid"><section class="panel"><h2>Make it yours</h2><div class="setting-row row"><div><h3>Weight unit</h3><p class="small muted">Converts existing weight values.</p></div><label><span class="sr-only">Weight unit</span><select data-setting="unit"><option value="kg" ${unit()==='kg'?'selected':''}>Kilograms</option><option value="lb" ${unit()==='lb'?'selected':''}>Pounds</option></select></label></div>${themePicker()}<div class="setting-row row"><div><h3>Default rest</h3><p class="small muted">For newly added exercises.</p></div><label><span class="sr-only">Default rest seconds</span><input data-setting="rest" type="number" min="0" max="3600" step="1" style="width:100px" value="${data.settings.rest}"></label></div></section>
 ${renderDrivePanel()}<section class="panel"><h2>Backup & portability</h2><p class="small muted" style="margin:12px 0 20px">JSON backups include routines, settings, history, custom exercises, and your unfinished session. History JSON can be imported on another device.</p><div class="stack"><button class="primary" data-action="export-all">Export full backup · JSON</button><button class="secondary" data-action="export-history">Export history · JSON</button><button class="secondary" data-action="export-csv">Export history · CSV</button><button class="secondary" data-action="import">Import JSON backup or history</button></div><p class="tiny muted" style="margin-top:15px">CSV is for spreadsheets. Use JSON to restore data in Lift.</p></section>
@@ -276,7 +296,6 @@ if(action==='repeat'){
 if(action==='workout-to-routine'){const w=data.workouts.find(x=>x.id===id);routineEditor({id:uid(),name:w.name,notes:w.notes,exercises:clone(w.exercises).map(ex=>({...ex,id:uid(),sets:ex.sets.map(s=>({...s,id:uid(),done:false}))}))});}
 if(action==='delete-workout'){const w=data.workouts.find(x=>x.id===id);if(!w)return;confirmAction('Delete workout?',`Remove ${esc(w.name)} from ${esc(date(w.startedAt))}? Counts, volume, and exercise records will update. Export history first if you want to keep a copy.`,'Delete workout',async()=>{const previous=data;data=removeWorkout(data,id);if(!await persist()){data=previous;throw new Error('Deletion could not be saved. Your workout has been kept.');}modal.close();render();toast('Workout deleted',{success:true});});}
 if(action==='drive-setup')driveSetup();
-if(action==='drive-configure'){drive.configure($('#drive-client-id').value);modal.close();}
 if(action==='drive-connect')drive.connect();
 if(action==='drive-upload')drive.request();
 if(action==='drive-disconnect')drive.disconnect();
@@ -315,6 +334,6 @@ installKeyboardHandling(window,document);
 $('#modal-close').onclick=()=>modal.close();document.addEventListener('click',handleClick);document.addEventListener('input',updateInput);document.addEventListener('change',updateChange);window.addEventListener('hashchange',()=>{if(data){captureSettings();render();window.scrollTo(0,0);}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){updateTimers();showDriveState();void drive.flush();}});window.addEventListener('beforeunload',e=>{if(drive.state().busy||saveFailed||$('#save-status').textContent==='Saving on device…'){e.preventDefault();e.returnValue='';}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;if(data&&view==='settings')render();});
 window.addEventListener('online',()=>{$('#connection').textContent='On-device storage';void drive.flush();});window.addEventListener('offline',()=>$('#connection').textContent='Offline · Ready to train');
-async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=22',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
+async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=23',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
 // A single writer prevents two tabs from overwriting each other's local history.
 if(navigator.locks){navigator.locks.request('lift-single-writer',{ifAvailable:true},async lock=>{if(!lock){main.innerHTML=empty('Lift is open in another tab.','Use the other tab, or close it and reload this page.');updateSaveStatus('Another tab is active');return;}lockHeld=true;await init();await new Promise(()=>{});}).catch(e=>error(e.message));}else init();

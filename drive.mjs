@@ -90,16 +90,20 @@ export function createDriveBackup({getBackup,onChange,storage={getItem:key=>loca
   }
   function configure(clientId){
     const value=clientId.trim();
-    if(!CLIENT_ID.test(value))throw new Error('Enter the public Google OAuth client ID.');
+    if(!CLIENT_ID.test(value))throw new Error('Enter the Web application client ID ending in .apps.googleusercontent.com.');
     if(busy||connecting)throw new Error('Wait for the current Drive action to finish.');
     if(value!==prefs.clientId){
-      save({...prefs,clientId:value,auto:false,pending:false,lastBackup:''});
+      try{
+        save({...prefs,clientId:value,auto:false,pending:false,lastBackup:''});
+      }catch{
+        throw new Error('Lift couldn’t save the setup on this device. Make sure browser storage is available and try again.');
+      }
       accessToken='';
       expiresAt=0;
     }
-    message='Google Drive setup saved.';
+    message=authorized()?'Google Drive setup saved.':'Setup saved. Tap Connect Drive to continue.';
     emit();
-    loadDriveSignIn().catch(error=>{message=error.message;emit();});
+    loadDriveSignIn().catch(()=>{/* Connect Drive retries and reports sign-in loading errors. */});
   }
   function setAuto(enabled){
     if(!prefs.clientId)throw new Error('Set up Google Drive first.');
