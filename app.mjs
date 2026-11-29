@@ -146,14 +146,29 @@ function renderExerciseProgress(trained){
     <h2>Exercise progress</h2>
     <div class="progress-controls">
       <label>Exercise<select id="progress-exercise">${exerciseOptions}</select></label>
-      ${options.length?`<label>Measure<select id="progress-metric">${options.map(metric=>`<option value="${metric}" ${metric===selectedProgressMetric?'selected':''}>${metric==='load'&&exercise.addedWeight?'Heaviest added weight':progressMetrics[metric][0]}</option>`).join('')}</select></label>`:''}
+      ${options.length?renderProgressMeasure(exercise,options):''}
     </div>
     ${options.length?renderExerciseTrend(exercise,selectedProgressMetric):empty('No working sets yet.','Complete a set other than a warm-up to see this exercise’s trend.')}
   </section>`;
 }
+function progressMetricLabel(exercise,metric){
+  return metric==='load'&&exercise.addedWeight?'Heaviest added weight':progressMetrics[metric][0];
+}
+function renderProgressMeasure(exercise,options){
+  const current=progressMetricLabel(exercise,selectedProgressMetric);
+  return `<div class="progress-measure">
+    <span class="progress-measure-label" id="progress-measure-label">Measure</span>
+    <details id="progress-measure">
+      <summary aria-labelledby="progress-measure-label progress-measure-value"><span id="progress-measure-value">${current}</span></summary>
+      <div class="progress-measure-options" role="group" aria-labelledby="progress-measure-label">
+        ${options.map(metric=>`<button type="button" data-action="progress-measure" data-id="${metric}" aria-pressed="${metric===selectedProgressMetric}">${progressMetricLabel(exercise,metric)}</button>`).join('')}
+      </div>
+    </details>
+  </div>`;
+}
 function renderExerciseTrend(exercise,metric){
   const {sessions}=exercise;
-  const label=metric==='load'&&exercise.addedWeight?'Heaviest added weight':progressMetrics[metric][0];
+  const label=progressMetricLabel(exercise,metric);
   const latest=sessions.at(-1).metrics[metric];
   const best=sessions.reduce((max,session)=>Math.max(max,session.metrics[metric]??0),0);
   const time=progressMetrics[metric][1]==='time';
@@ -363,7 +378,16 @@ function renderSetCompletion(button,done){
   row.classList.toggle('completed',done);
   if(!done)row.classList.remove('set-just-completed');
 }
-async function handleClick(e){const button=e.target.closest('[data-action]');if(!button)return;const action=button.dataset.action,id=button.dataset.id;try{
+async function handleClick(e){
+const measure=$('#progress-measure[open]');
+if(measure&&!measure.contains(e.target))measure.open=false;
+const button=e.target.closest('[data-action]');if(!button)return;const action=button.dataset.action,id=button.dataset.id;try{
+if(action==='progress-measure'){
+  selectedProgressMetric=id;
+  render();
+  $('#progress-measure summary').focus({preventScroll:true});
+  return;
+}
 if(action==='train')go('train');if(action==='resume')go('session');if(action==='start-empty')await begin();if(action==='start')await begin(data.routines.find(r=>r.id===id));
 if(action==='new-routine')routineEditor();if(action==='edit-routine')routineEditor(data.routines.find(r=>r.id===id));
 if(action==='close-modal')modal.close();if(action==='add-exercise')picker('workout');
@@ -448,11 +472,11 @@ if(el.dataset.workout&&data.active){data.active[el.dataset.workout]=el.value;per
 if(el.dataset.field&&data.active){const {exercise,set}=setFromElement(el);if(!set)return;const key=el.dataset.field;if(key==='type')set.type=el.value;else{if(el.value!==''&&(!el.validity.valid||!Number.isFinite(Number(el.value)))){el.setAttribute('aria-invalid','true');return;}el.removeAttribute('aria-invalid');set[key]=el.value===''?null:key==='weight'?toKg(el.value,unit()):Number(el.value);}if(set.done&&!validSet(set,exercise.mode)){set.done=false;renderSetCompletion(el.closest('tr').querySelector('.check'),false);}persist();updateMetrics();}
 if(el.dataset.exerciseField&&data.active){const ex=findExercise(el);const key=el.dataset.exerciseField;if(key==='rest'&&(!el.validity.valid||el.value===''))return;ex[key]=key==='rest'?Number(el.value):el.value;persist();}
 }catch(err){toast(err.message);}}
-async function updateChange(e){const el=e.target;try{if(el.id==='drive-auto'){drive.setAuto(el.checked);return;}if(el.dataset.setting){if(el.dataset.setting==='rest'&&(el.value===''||!el.validity.valid)){toast('Use 0–3600 seconds');return;}updateSettingControl(el);return;}if(el.id==='progress-exercise'||el.id==='progress-metric'){
-  if(el.id==='progress-exercise'){selectedExercise=el.value;selectedProgressMetric='';}
-  else selectedProgressMetric=el.value;
+async function updateChange(e){const el=e.target;try{if(el.id==='drive-auto'){drive.setAuto(el.checked);return;}if(el.dataset.setting){if(el.dataset.setting==='rest'&&(el.value===''||!el.validity.valid)){toast('Use 0–3600 seconds');return;}updateSettingControl(el);return;}if(el.id==='progress-exercise'){
+  selectedExercise=el.value;
+  selectedProgressMetric='';
   render();
-  $('#'+el.id).focus({preventScroll:true});
+  $('#progress-exercise').focus({preventScroll:true});
   return;
 }if(el.id==='import-file'){const file=el.files?.[0];if(!file)return;if(file.size>50*1024*1024)throw new Error('Choose a backup smaller than 50 MB.');pendingImport=validateData(JSON.parse(await file.text()));$('#import-preview').innerHTML=`<div class="privacy-note"><strong>Ready to import</strong><p>${pendingImport.workouts.length} workouts · ${pendingImport.routines.length} routines · ${pendingImport.customExercises.length} custom exercises${pendingImport.active?' · 1 unfinished session':''}</p></div><p class="small muted" style="margin-top:12px">Merge adds missing records and keeps existing records with the same ID. It keeps your settings and current unfinished workout.</p><div class="dialog-actions"><button class="secondary" data-action="import-replace">Replace all data…</button><button class="primary" data-action="import-merge">Merge into device</button></div>`;}}
 catch(err){pendingImport=null;if($('#import-preview'))$('#import-preview').textContent='Import rejected: '+err.message;else toast(err.message);}}
@@ -460,9 +484,17 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>
   if(data?.settings.theme==='system')applyTheme();
 });
 installKeyboardHandling(window,document);
+main.addEventListener('keydown',event=>{
+  if(event.key!=='Escape')return;
+  const measure=event.target.closest('#progress-measure[open]');
+  if(!measure)return;
+  event.preventDefault();
+  measure.open=false;
+  measure.querySelector('summary').focus({preventScroll:true});
+});
 $('#modal-close').onclick=()=>modal.close();document.addEventListener('click',handleClick);document.addEventListener('input',updateInput);document.addEventListener('change',updateChange);window.addEventListener('hashchange',()=>{if(data){captureSettings();render();window.scrollTo(0,0);}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){updateTimers();showDriveState();void drive.flush();}});window.addEventListener('beforeunload',e=>{if(drive.state().busy||saveFailed||$('#save-status').textContent==='Saving on device…'){e.preventDefault();e.returnValue='';}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;if(data&&view==='settings')render();});
 window.addEventListener('online',()=>{$('#connection').textContent='On-device storage';void drive.flush();});window.addEventListener('offline',()=>$('#connection').textContent='Offline · Ready to train');
-async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=24',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
+async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=25',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
 // A single writer prevents two tabs from overwriting each other's local history.
 if(navigator.locks){navigator.locks.request('lift-single-writer',{ifAvailable:true},async lock=>{if(!lock){main.innerHTML=empty('Lift is open in another tab.','Use the other tab, or close it and reload this page.');updateSaveStatus('Another tab is active');return;}lockHeld=true;await init();await new Promise(()=>{});}).catch(e=>error(e.message));}else init();
