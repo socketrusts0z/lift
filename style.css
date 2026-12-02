@@ -183,7 +183,7 @@ dialog::backdrop { background: #0b1e1680; }
 
 /* Keep editable text large enough to avoid iOS zooming on focus. */
 @media (max-width: 760px), (pointer: coarse) {
-  dialog :is(input, textarea) {
+  input[type="search"], dialog :is(input, textarea) {
     font-size: 1rem;
     font-size: max(16px, 1rem);
   }
