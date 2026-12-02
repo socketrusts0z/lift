@@ -380,6 +380,7 @@ dialog::backdrop { background: #0b1e1680; }
   gap: 12px;
   margin-top: 16px;
 }
+.progress-filters { margin-block: 0 16px; }
 .dropdown { min-width: 0; }
 .dropdown-label { display: block; color: var(--muted); font-size: .875rem; }
 .dropdown details { position: relative; }
@@ -440,6 +441,7 @@ dialog::backdrop { background: #0b1e1680; }
 .dropdown-options button:focus-visible { outline-offset: -3px; }
 
 [data-dropdown="progress-measure"] .dropdown-options,
+[data-dropdown="progress-period"] .dropdown-options,
 [data-dropdown="unit"] .dropdown-options { inset-inline: auto 0; }
 [data-dropdown="unit"] summary { min-width: 8rem; }
 .dropdown-compact summary {

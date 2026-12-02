@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {summarizeProgress} from '../progress.mjs';
+import {groupProgressWorkouts,summarizeProgress} from '../progress.mjs';
 
 const now = new Date(2026,10,28,18).getTime();
 function workout(daysAgo, minutes, exercises) {
@@ -26,16 +26,53 @@ test('recent averages use 28 calendar days, and rankings count an exercise once 
   assert.equal(summary.weeklyWorkouts,.5);
   assert.equal(summary.averageMinutes,60);
   assert.equal(summary.weeklyMinutes,30);
-  assert.equal(summary.workouts,3);
-  assert.equal(summary.sets,5);
+  assert.equal(summary.workouts,2);
+  assert.equal(summary.sets,4);
   assert.equal(summary.popular.length,1);
   const [bench] = summary.popular;
-  assert.equal(bench.recentSessions,2);
-  assert.equal(bench.recentSets,3);
+  assert.equal(bench.sessions.length,2);
+  assert.equal(bench.workingSets,3);
   assert.equal(bench.sessions.at(-1).metrics.volume,660);
   assert.equal(bench.sessions.at(-1).metrics.load,50);
   assert.deepEqual(summary.missed.map(item=>item.name),['squat']);
   assert.equal(summarizeProgress(history.slice(1),[],now).weeklyWorkouts,.25);
+});
+
+test('workout filters follow renamed and deleted routine IDs and keep unrelated named workouts separate',()=>{
+  const routines=[{id:'upper',name:'Upper body',exercises:[]}, {id:'lower',name:'Lower body',exercises:[]}];
+  const history=[
+    {...workout(10,25,[]),name:'Upper push',routineId:'upper'},
+    {...workout(400,40,[]),name:'Upper body'},
+    {...workout(1,30,[]),name:'Upper body',routineId:null},
+    {...workout(100,20,[]),name:' upper body ',routineId:null},
+    {...workout(200,30,[]),name:'Upper body',routineId:'deleted'},
+  ];
+  const groups=groupProgressWorkouts(history,routines);
+  const saved=groups.find(group=>group.routine?.id==='upper');
+  assert.equal(saved.name,'Upper body');
+  assert.deepEqual(saved.workouts,history.slice(0,2));
+  const named=groups.find(group=>group.key===JSON.stringify(['name','upper body']));
+  assert.deepEqual(named.workouts,history.slice(2,4));
+  const deleted=groups.find(group=>group.key===JSON.stringify(['routine','deleted']));
+  assert.deepEqual(deleted.workouts,[history[4]]);
+  assert.equal(summarizeProgress(saved.workouts,[saved.routine],now,'1y').averageMinutes,25);
+  assert.equal(summarizeProgress(saved.workouts,[saved.routine],now,'2y').averageMinutes,32.5);
+});
+
+test('calendar-year date filters scope totals, exercise records and rankings together',()=>{
+  const history=[10,365,366,730,731,800].map(days=>workout(days,60,[exercise('bench',[set(days,5)])]));
+  const year=summarizeProgress(history,[],now,'1y');
+  assert.equal(year.workouts,2);
+  assert.equal(year.weeklyWorkouts,14/366);
+  assert.equal(year.trained[0].sessions[0].metrics.load,365);
+  assert.equal(year.popular[0].workingSets,2);
+  const twoYears=summarizeProgress(history,[],now,'2y');
+  assert.equal(twoYears.workouts,4);
+  assert.equal(twoYears.trained[0].sessions[0].metrics.load,730);
+  const all=summarizeProgress(history,[],now,'all');
+  assert.equal(all.workouts,6);
+  assert.ok(Math.abs(all.weeklyWorkouts-42/801)<1e-12);
+  assert.equal(all.trained[0].sessions[0].metrics.load,800);
 });
 
 test('strength responds to more reps at the same weight, and short histories do not flag dips',()=>{

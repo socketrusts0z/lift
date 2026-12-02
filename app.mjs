@@ -1,12 +1,13 @@
 import {createDriveBackup,loadDriveSignIn} from './drive.mjs?v=23';
 import {installKeyboardHandling} from './keyboard.mjs?v=9';
 import {LIBRARY,MODES,uid,clone,newSet,newExercise,initialData,startWorkout,validSet,workoutStats,displayWeight,toKg,validateData,mergeData,toCSV,removeWorkout,usesAddedWeight,THEMES,nextRoutine,routineForWorkout} from './model.mjs?v=21';
-import {summarizeProgress} from './progress.mjs?v=24';
+import {groupProgressWorkouts,progressPeriods,summarizeProgress} from './progress.mjs?v=29';
 import {readData,writeData} from './storage.mjs';
 const $=s=>document.querySelector(s), main=$('#main'), modal=$('#modal');
 const drive=createDriveBackup({getBackup:()=>serializeBackup(),onChange:showDriveState});
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let data,view='',saveQueue=Promise.resolve(),saveFailed=false,saveVersion=0,editRoutine=null,pickerTarget=null,pendingImport=null,selectedExercise='',selectedProgressMetric='',search='',deferredInstall=null,toastTimeout,lockHeld=false;
+let selectedProgressWorkout='all',selectedProgressPeriod='28d';
 const names={train:['◫','Train'],session:['▷','Workout'],history:['▤','History'],progress:['↗','Progress'],settings:['⚙','Settings']};
 const date=(s,opts={month:'short',day:'numeric'})=>new Date(s).toLocaleDateString(undefined,opts);
 const num=v=>new Intl.NumberFormat(undefined,{maximumFractionDigits:1}).format(v);
@@ -93,12 +94,32 @@ function progressValue(value,metric){
   return `${num(value)}${kind==='distance'?' km':kind==='reps'?' reps':''}`;
 }
 function renderProgress(){
-  const summary=summarizeProgress(data.workouts,data.routines);
-  const title=heading('Stronger over time.','Training averages use the last 28 days. Exercise trends use your saved history.');
-  if(!summary.workouts)return title+empty('Your progress starts with a workout.','Finish a workout to see your training averages and exercise trends.','<button class="primary" data-action="train">Go to training</button>');
+  const title=heading('Stronger over time.','View training stats by workout and date range.');
+  if(!data.workouts.length)return title+empty('Your progress starts with a workout.','Finish a workout to see your training averages and exercise trends.','<button class="primary" data-action="train">Go to training</button>');
+  const groups=groupProgressWorkouts(data.workouts,data.routines);
+  const group=groups.find(item=>item.key===selectedProgressWorkout);
+  selectedProgressWorkout=group?.key??'all';
+  const nameCounts=new Map([['all workouts',1]]);
+  for(const item of groups){
+    const name=item.name.trim().toLowerCase();
+    nameCounts.set(name,(nameCounts.get(name)??0)+1);
+  }
+  const workoutOptions=[['all','All workouts'],...groups.map(item=>{
+    if(nameCounts.get(item.name.trim().toLowerCase())===1)return [item.key,item.name];
+    const kind=item.routine?'Routine':item.routineId!=null?'Archived routine':'Named workout';
+    return [item.key,`${item.name} · ${kind} · ${date(item.latest,{month:'short',day:'numeric',year:'numeric'})}`];
+  })];
+  const filters=`<div class="panel progress-filters progress-controls" role="group" aria-label="Progress filters">
+    ${renderDropdown('progress-workout','Workout',selectedProgressWorkout,workoutOptions,{showLabel:true})}
+    ${renderDropdown('progress-period','Date range',selectedProgressPeriod,progressPeriods,{showLabel:true})}
+  </div>`;
+  const routines=group?(group.routine?[group.routine]:[]):data.routines;
+  const summary=summarizeProgress(group?.workouts??data.workouts,routines,Date.now(),selectedProgressPeriod);
+  if(!summary.workouts)return title+filters+empty('No workouts in this range.','Choose a longer date range or another workout.');
   const minuteLabel=minutes=>minutes===null?'—':minutes>0&&minutes<1?'<1 min':`${num(Math.round(minutes))} min`;
+  const frequency=summary.weeklyWorkouts<.01?'<0.01':new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(summary.weeklyWorkouts);
   const totals=[
-    ['Workouts per week',num(summary.weeklyWorkouts)],
+    ['Workouts per week',frequency],
     ['Average workout time',minuteLabel(summary.averageMinutes)],
     ['Workout time per week',minuteLabel(summary.weeklyMinutes)],
     ['Workouts logged',num(summary.workouts)],
@@ -106,21 +127,21 @@ function renderProgress(){
     ['Exercises trained',num(summary.trained.length)]
   ];
   const grid=totals.map(([label,value])=>`<div class="panel"><span class="small muted">${label}</span><strong>${esc(value)}</strong></div>`).join('');
-  return title+`<div class="progress-grid">${grid}</div>
-    <p class="small muted progress-note">Workout time runs from start to finish, including any time you leave a workout open. Logged totals cover all time.</p>
+  return title+filters+`<div class="progress-grid">${grid}</div>
+    <p class="small muted progress-note">Workout time runs from start to finish. ${selectedProgressPeriod==='all'?'Weekly averages start with the first matching workout, with a minimum of one week.':'Weekly averages include the full date range.'}</p>
     ${renderExerciseProgress(summary.trained)}
     <div class="section progress-insights">
       ${renderPopularExercises(summary.popular)}
-      ${renderTrainingFocus(summary)}
+      ${renderTrainingFocus(summary,routines.length>0)}
     </div>`;
 }
 function renderPopularExercises(exercises){
   return `<section class="panel"><h2>Most trained exercises</h2>
-    <p class="small muted progress-note">Ranked by workouts in the last 28 days, then by working sets.</p>
-    ${exercises.length?`<ol class="progress-list">${exercises.map(exercise=>`<li><strong>${esc(exercise.name)}</strong><span class="small muted">${exercise.recentSessions} ${exercise.recentSessions===1?'workout':'workouts'} · ${exercise.recentSets} ${exercise.recentSets===1?'set':'sets'}</span></li>`).join('')}</ol>`:'<p class="small muted">Log a working set to start your ranking.</p>'}
+    <p class="small muted progress-note">Ranked by matching workouts, then by working sets.</p>
+    ${exercises.length?`<ol class="progress-list">${exercises.map(exercise=>`<li><strong>${esc(exercise.name)}</strong><span class="small muted">${exercise.sessions.length} ${exercise.sessions.length===1?'workout':'workouts'} · ${exercise.workingSets} ${exercise.workingSets===1?'set':'sets'}</span></li>`).join('')}</ol>`:'<p class="small muted">Log a working set to start your ranking.</p>'}
   </section>`;
 }
-function renderTrainingFocus({declines,missed}){
+function renderTrainingFocus({declines,missed},hasRoutines){
   const lower=declines.map(({exercise,metric,change,addedLoad})=>{
     const label=addedLoad===null?progressMetrics[metric][0]:addedLoad===0?'Reps at bodyweight':`Reps at +${num(displayWeight(addedLoad,unit()))} ${unit()}`;
     return `<li><strong>${esc(exercise.name)}</strong><span class="small muted">${esc(label)} down ${num(-change*100)}%</span></li>`;
@@ -128,10 +149,10 @@ function renderTrainingFocus({declines,missed}){
   const gaps=missed.map(exercise=>`<li><strong>${esc(exercise.name)}</strong><span class="small muted">${esc(exercise.routine)}</span></li>`).join('');
   return `<section class="panel"><h2>What to review</h2>
     <h3>Recent performance dips</h3>
-    <p class="small muted progress-note">Compares the latest two sessions with the two before them and flags dips of 5% or more. All four must be within 56 days, with at least one in the last 28.</p>
+    <p class="small muted progress-note">Compares the latest two matching sessions with the two before them and flags dips of 5% or more. All four must be within 56 days, with at least one in the last 28.</p>
     ${lower?`<ul class="progress-list">${lower}</ul><p class="small muted progress-note">If the dip was unplanned, check your recent sets before increasing the load.</p>`:'<p class="small muted">No dips flagged from four comparable sessions.</p>'}
-    <h3>Routine exercises missed</h3>
-    ${gaps?`<p class="small muted progress-note">These have no working sets in the last 28 days. Revisit them if they still fit your plan.</p><ul class="progress-list">${gaps}</ul>`:'<p class="small muted">No routine exercises to flag from recent history.</p>'}
+    ${hasRoutines?`<h3>Routine exercises missed</h3>
+    ${gaps?`<p class="small muted progress-note">These have no matching working sets in the last 28 days. Revisit them if they still fit your plan.</p><ul class="progress-list">${gaps}</ul>`:'<p class="small muted">No routine exercises to flag from recent history.</p>'}`:''}
   </section>`;
 }
 function renderExerciseProgress(trained){
@@ -191,20 +212,21 @@ function renderExerciseTrend(exercise,metric){
   const time=progressMetrics[metric][1]==='time';
   const metrics= [
     ['Latest workout',progressValue(latest,metric)],
-    ['History best',progressValue(best,metric)],
+    ['Best in range',progressValue(best,metric)],
     ['Workouts logged',num(sessions.length)]
   ].map(([title,value])=>`<div class="metric"><span>${title}</span><strong>${value}</strong></div>`).join('');
   const hasBestSet=sessions.some(session=>session.bestSet[metric]);
   const rows=sessions.slice(-12).reverse().map(session=>`<tr>
-    <td>${esc(date(session.startedAt))}</td><td>${progressValue(session.metrics[metric],metric)}</td>
+    <td>${esc(date(session.startedAt,{month:'short',day:'numeric',year:'numeric'}))}</td><td>${progressValue(session.metrics[metric],metric)}</td>
     ${hasBestSet?`<td>${session.bestSet[metric]?esc(setDescription(session.bestSet[metric],exercise)):'—'}</td>`:''}
   </tr>`).join('');
   const explanation=metric==='estimate'?'Estimated from sets of 1–10 reps, excluding drop sets. Changes in effort can affect the estimate.'
     :metric==='volume'?(exercise.addedWeight?'Adds up added weight × reps for each set.':'Adds up weight × reps for each set.')
       :metric==='bestReps'&&exercise.addedWeight?'Rep counts can vary with added weight. Check the corresponding set below.':'';
   return `<div class="metrics exercise-progress-metrics">${metrics}</div>
-    ${progressChart(sessions.slice(-20),metric,label,time)}
+    ${progressChart(sessions,metric,label,time)}
     ${explanation?`<p class="small muted progress-note">${explanation}</p>`:''}
+    ${sessions.length>12?'<p class="small muted progress-note">Table shows the latest 12 matching workouts.</p>':''}
     <table class="progress-table"><thead><tr><th scope="col">Date</th><th scope="col">${label}</th>${hasBestSet?'<th scope="col">Set</th>':''}</tr></thead><tbody>${rows}</tbody></table>
     <p class="small muted progress-note">Exercise trends exclude warm-up sets.</p>`;
 }
@@ -213,20 +235,21 @@ function progressChart(rows,metric,label,time){
     startedAt:session.startedAt,
     value:['load','volume'].includes(progressMetrics[metric][1])?displayWeight(session.metrics[metric],unit()):session.metrics[metric]
   }));
-  if(!points.length)return '<p class="small muted">This measure has no values in your last 20 workouts for this exercise.</p>';
+  if(!points.length)return '<p class="small muted">No matching values for this measure.</p>';
   const axis=value=>time?fmtTime(value):new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(value);
   const max=Math.max(1,...points.map(point=>point.value))*1.12;
   const w=480,h=180,left=54,right=18,top=16,bottom=30;
   const first=points[0].startedAt,last=points.at(-1).startedAt;
   const t0=Date.parse(first),t1=Date.parse(last);
+  const dateLabel=value=>date(value,{month:'short',day:'numeric',year:'numeric'});
   const x=point=>t1===t0?(w+left-right)/2:left+(Date.parse(point.startedAt)-t0)/(t1-t0)*(w-left-right);
   const y=value=>h-bottom-value/max*(h-top-bottom);
-  return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)} across ${points.length} recent logged workouts">
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)} across ${points.length} matching workouts">
     ${[0,.5,1].map(f=>`<line class="grid" x1="${left}" x2="${w-right}" y1="${y(f*max)}" y2="${y(f*max)}"/><text x="${left-8}" y="${y(f*max)+4}" text-anchor="end">${axis(f*max)}</text>`).join('')}
     <polyline class="trend" points="${points.map(point=>x(point)+','+y(point.value)).join(' ')}"/>
-    ${points.map(point=>`<circle class="point" cx="${x(point)}" cy="${y(point.value)}" r="3.5"><title>${esc(date(point.startedAt))} · ${esc(time?fmtTime(point.value):num(point.value))}</title></circle>`).join('')}
-    <text x="${left}" y="${h-8}">${esc(date(first))}</text>
-    ${t1!==t0?`<text x="${w-right}" y="${h-8}" text-anchor="end">${esc(date(last))}</text>`:''}
+    ${(points.length<=120?points:[points[0],points.at(-1)]).map(point=>`<circle class="point" cx="${x(point)}" cy="${y(point.value)}" r="3.5"><title>${esc(dateLabel(point.startedAt))} · ${esc(time?fmtTime(point.value):num(point.value))}</title></circle>`).join('')}
+    <text x="${left}" y="${h-8}">${esc(dateLabel(first))}</text>
+    ${t1!==t0?`<text x="${w-right}" y="${h-8}" text-anchor="end">${esc(dateLabel(last))}</text>`:''}
   </svg>`;
 }
 function themePicker(){
@@ -480,11 +503,14 @@ return true;
 }
 function captureSettings(){if(data&&view==='settings')document.querySelectorAll('[data-setting]').forEach(updateSettingControl);}
 function updateInput(e){const el=e.target;if(!data)return;try{if(el.dataset.setting){updateSettingControl(el);return;}
-if(el.id==='progress-exercise'||el.id==='progress-measure'){
+if(['progress-workout','progress-period','progress-exercise','progress-measure'].includes(el.id)){
+  if(el.id==='progress-workout')selectedProgressWorkout=el.value;
+  if(el.id==='progress-period')selectedProgressPeriod=el.value;
   if(el.id==='progress-exercise'){
     selectedExercise=el.value;
     selectedProgressMetric='';
-  }else selectedProgressMetric=el.value;
+  }
+  if(el.id==='progress-measure')selectedProgressMetric=el.value;
   render();
   $('[data-dropdown="'+el.id+'"] summary').focus({preventScroll:true});
   return;
@@ -511,6 +537,6 @@ document.addEventListener('keydown',event=>{
 $('#modal-close').onclick=()=>modal.close();document.addEventListener('click',handleClick);document.addEventListener('input',updateInput);document.addEventListener('change',updateChange);window.addEventListener('hashchange',()=>{if(data){captureSettings();render();window.scrollTo(0,0);}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){updateTimers();showDriveState();void drive.flush();}});window.addEventListener('beforeunload',e=>{if(drive.state().busy||saveFailed||$('#save-status').textContent==='Saving on device…'){e.preventDefault();e.returnValue='';}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;if(data&&view==='settings')render();});
 window.addEventListener('online',()=>{$('#connection').textContent='On-device storage';void drive.flush();});window.addEventListener('offline',()=>$('#connection').textContent='Offline · Ready to train');
-async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=28',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
+async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=29',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
 // A single writer prevents two tabs from overwriting each other's local history.
 if(navigator.locks){navigator.locks.request('lift-single-writer',{ifAvailable:true},async lock=>{if(!lock){main.innerHTML=empty('Lift is open in another tab.','Use the other tab, or close it and reload this page.');updateSaveStatus('Another tab is active');return;}lockHeld=true;await init();await new Promise(()=>{});}).catch(e=>error(e.message));}else init();
