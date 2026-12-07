@@ -585,3 +585,43 @@ dialog::backdrop {
   flex: none;
   width: 38px;
 }
+
+.ambient-snow {
+  display: none;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  z-index: -1;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body { isolation: isolate; }
+
+  .ambient-snow:not([hidden]) { display: block; }
+
+  .ambient-snow span {
+    position: absolute;
+    inset-block-start: -8px;
+    inset-inline-start: var(--flake-x);
+    width: var(--flake-size);
+    height: var(--flake-size);
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: var(--flake-opacity);
+    animation: flake-fall var(--flake-time) var(--flake-delay) linear infinite;
+  }
+
+  :root[data-keyboard="open"] .ambient-snow {
+    visibility: hidden;
+  }
+
+  :root[data-keyboard="open"] .ambient-snow span {
+    animation-play-state: paused;
+  }
+
+  @keyframes flake-fall {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(var(--flake-drift), calc(100vh + 16px), 0); }
+  }
+}
