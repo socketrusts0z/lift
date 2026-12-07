@@ -1,4 +1,8 @@
-export function drawLiftingArt(canvas,palette){
+export const animatedLiftingArt=new Set(['barbell','dumbbell','progress']);
+
+const easeOut=value=>1-(1-Math.min(1,Math.max(0,value)))**3;
+
+export function drawLiftingArt(canvas,palette,frame=1){
   const kind=canvas.dataset.liftingArt;
   if(!Object.hasOwn(drawings,kind))return;
   const pen=canvas.getContext('2d');
@@ -41,11 +45,11 @@ export function drawLiftingArt(canvas,palette){
   ellipse(65,26,3,3,accent,.44);
   ellipse(190,125,3,3,accent,.42);
 
-  drawings[kind]({pen,ellipse,box,line,accent,soft,surface});
+  drawings[kind]({pen,ellipse,box,line,accent,soft,surface,frame});
   pen.globalAlpha=1;
 }
 
-function barbell({pen,ellipse,box,accent,surface}){
+function barbell({pen,ellipse,box,accent,surface,frame}){
   pen.save();
   pen.translate(120,78);
   pen.rotate(-Math.PI/8);
@@ -59,8 +63,8 @@ function barbell({pen,ellipse,box,accent,surface}){
   }
 
   for(const side of [-1,1]){
-    const outer=side*78;
-    const inner=side*59;
+    const outer=side*(78+14*(1-easeOut((frame-.12)/.88)));
+    const inner=side*(59+11*(1-easeOut(frame/.88)));
     box(outer-7,-23,14,46,5,accent,.78);
     ellipse(outer,0,8,23,accent);
     box(inner-9,-31,18,62,6,accent,.9);
@@ -85,10 +89,11 @@ function plate({ellipse,accent,surface,soft}){
   }
 }
 
-function dumbbell({pen,box,accent,soft,surface}){
+function dumbbell({pen,box,accent,soft,surface,frame}){
+  const offset=1-easeOut(frame);
   pen.save();
-  pen.translate(120,78);
-  pen.rotate(-Math.PI/6);
+  pen.translate(120,78+offset*9);
+  pen.rotate(-Math.PI/6+offset*.2);
   box(-67,-11,134,22,10,accent);
   box(-26,-6,52,4,2,surface,.6);
   for(const side of [-1,1]){
@@ -118,18 +123,21 @@ function logbook({pen,box,line,ellipse,accent,soft,surface}){
   ellipse(153,98,8,8,surface);
 }
 
-function progress({box,line,ellipse,accent,soft,surface}){
-  box(62,93,28,31,7,accent,.65);
-  box(105,76,28,48,7,accent,.82);
-  box(148,54,28,70,7,accent);
-  for(const [x,y] of [[70,101],[113,84],[156,62]]){
-    box(x,y,12,4,2,surface,.7);
+function progress({box,line,ellipse,accent,soft,surface,frame}){
+  const bars=[[62,31,.65],[105,48,.82],[148,70,1]];
+  for(const [index,[x,height,opacity]] of bars.entries()){
+    const grown=height*easeOut((frame-index*.12)/.76);
+    if(grown<=0)continue;
+    const y=124-grown;
+    box(x,y,28,grown,7,accent,opacity);
+    if(grown>=12)box(x+8,y+8,12,4,2,surface,.7);
   }
   const climb=[[73,77],[119,56],[162,34]];
-  line(climb,accent,5);
+  const opacity=easeOut((frame-.56)/.44);
+  line(climb,accent,5,opacity);
   for(const [x,y] of climb){
-    ellipse(x,y,6,6,accent);
-    ellipse(x,y,2.5,2.5,soft);
+    ellipse(x,y,6,6,accent,opacity);
+    ellipse(x,y,2.5,2.5,soft,opacity);
   }
 }
 
