@@ -586,7 +586,7 @@ dialog::backdrop {
   width: 38px;
 }
 
-.ambient-snow {
+.ambient-gear {
   display: none;
   position: fixed;
   inset: 0;
@@ -598,30 +598,51 @@ dialog::backdrop {
 @media (prefers-reduced-motion: no-preference) {
   body { isolation: isolate; }
 
-  .ambient-snow:not([hidden]) { display: block; }
+  .ambient-gear:not([hidden]) { display: block; }
 
-  .ambient-snow span {
+  .gear-particle {
     position: absolute;
-    inset-block-start: -8px;
-    inset-inline-start: var(--flake-x);
-    width: var(--flake-size);
-    height: var(--flake-size);
-    border-radius: 50%;
-    background: var(--accent);
-    opacity: var(--flake-opacity);
-    animation: flake-fall var(--flake-time) var(--flake-delay) linear infinite;
+    inset-block-start: -52px;
+    inset-inline-start: var(--gear-lane);
+    width: var(--gear-size);
+    opacity: var(--gear-opacity);
+    animation: gear-drift var(--gear-time) var(--gear-delay) linear infinite;
   }
 
-  :root[data-keyboard="open"] .ambient-snow {
+  .gear-particle canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    animation: gear-sway calc(var(--gear-time) * .42) var(--gear-delay) ease-in-out infinite alternate;
+  }
+
+  .gear-particle canvas[data-lifting-art="plate"],
+  .gear-particle canvas[data-lifting-art="collar"] {
+    animation: gear-roll calc(var(--gear-time) * .8) var(--gear-delay) linear infinite;
+  }
+
+  :root[data-keyboard="open"] .ambient-gear {
     visibility: hidden;
   }
 
-  :root[data-keyboard="open"] .ambient-snow span {
+  :root[data-keyboard="open"] .gear-particle,
+  :root[data-keyboard="open"] .gear-particle canvas {
     animation-play-state: paused;
   }
 
-  @keyframes flake-fall {
-    from { transform: translate3d(0, 0, 0); }
-    to { transform: translate3d(var(--flake-drift), calc(100vh + 16px), 0); }
+  @keyframes gear-drift {
+    0% { transform: translate3d(0, 0, 0); }
+    45% { transform: translate3d(calc(var(--gear-drift) * -.35), calc(45vh + 46px), 0); }
+    100% { transform: translate3d(var(--gear-drift), calc(100vh + 102px), 0); }
+  }
+
+  @keyframes gear-sway {
+    from { transform: rotate(calc(var(--gear-tilt) * -1)); }
+    to { transform: rotate(var(--gear-tilt)); }
+  }
+
+  @keyframes gear-roll {
+    from { transform: rotate(var(--gear-tilt)); }
+    to { transform: rotate(calc(var(--gear-tilt) + 1turn)); }
   }
 }

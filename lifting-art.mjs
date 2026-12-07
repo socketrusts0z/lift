@@ -4,13 +4,17 @@ const easeOut=value=>1-(1-Math.min(1,Math.max(0,value)))**3;
 
 export function drawLiftingArt(canvas,palette,frame=1){
   const kind=canvas.dataset.liftingArt;
+  const drifting=Object.hasOwn(canvas.dataset,'driftingGear');
   if(!Object.hasOwn(drawings,kind))return;
   const pen=canvas.getContext('2d');
   if(!pen)return;
 
   const {accent,soft,surface}=palette;
-  pen.setTransform(canvas.width/240,0,0,canvas.height/156,0,0);
-  pen.clearRect(0,0,240,156);
+  const width=drifting?180:240;
+  const left=(240-width)/2;
+  const scale=canvas.width/width;
+  pen.setTransform(scale,0,0,canvas.height/156,-left*scale,0);
+  pen.clearRect(left,0,width,156);
 
   function ellipse(x,y,rx,ry,color,opacity=1){
     pen.globalAlpha=opacity;
@@ -40,10 +44,12 @@ export function drawLiftingArt(canvas,palette,frame=1){
     pen.stroke();
   }
 
-  ellipse(120,78,82,62,surface,.68);
-  ellipse(120,78,68,50,soft,.72);
-  ellipse(65,26,3,3,accent,.44);
-  ellipse(190,125,3,3,accent,.42);
+  if(!drifting){
+    ellipse(120,78,82,62,surface,.68);
+    ellipse(120,78,68,50,soft,.72);
+    ellipse(65,26,3,3,accent,.44);
+    ellipse(190,125,3,3,accent,.42);
+  }
 
   drawings[kind]({pen,ellipse,box,line,accent,soft,surface,frame});
   pen.globalAlpha=1;
@@ -151,4 +157,17 @@ function kettlebell({box,ellipse,line,accent,surface,soft}){
   for(const [x,y] of [[116,87],[126,94],[114,101]])ellipse(x,y,3.5,3.5,accent);
 }
 
-const drawings={barbell,plate,dumbbell,logbook,progress,kettlebell};
+function collar({ellipse,line,accent,soft,surface}){
+  ellipse(120,64,35,37,accent);
+  ellipse(120,64,25,27,soft);
+  ellipse(120,64,18,19,surface);
+  ellipse(120,64,11,12,soft);
+  line([[100,88],[87,117],[72,121]],accent,8);
+  line([[140,88],[153,117],[168,121]],accent,8);
+  line([[89,115],[72,121]],accent,16);
+  line([[151,115],[168,121]],accent,16);
+  line([[86,115],[75,119]],surface,3,.6);
+  line([[154,115],[165,119]],surface,3,.6);
+}
+
+const drawings={barbell,plate,dumbbell,logbook,progress,kettlebell,collar};

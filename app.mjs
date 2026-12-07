@@ -2,7 +2,7 @@ import {createDriveBackup,loadDriveSignIn} from './drive.mjs?v=23';
 import {installKeyboardHandling} from './keyboard.mjs?v=9';
 import {LIBRARY,MODES,uid,clone,newSet,newExercise,initialData,startWorkout,finishWorkout,validSet,workoutStats,displayWeight,toKg,validateData,mergeData,toCSV,removeWorkout,usesAddedWeight,THEMES,nextRoutine,routineForWorkout} from './model.mjs?v=31';
 import {groupProgressWorkouts,progressPeriods,summarizeProgress} from './progress.mjs?v=31';
-import {animatedLiftingArt,drawLiftingArt} from './lifting-art.mjs?v=34';
+import {animatedLiftingArt,drawLiftingArt} from './lifting-art.mjs?v=36';
 import {readData,writeData} from './storage.mjs';
 const $=s=>document.querySelector(s), main=$('#main'), modal=$('#modal');
 const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -46,17 +46,20 @@ function liftingArt(kind,size='heading'){
   const width={hero:480,heading:320,badge:240}[size];
   return `<canvas class="lifting-art lifting-art-${size}" data-lifting-art="${kind}" width="${width}" height="${width*13/20}" aria-hidden="true"></canvas>`;
 }
-function seedSnow(){
-  const snow=$('#ambient-snow');
-  snow.hidden=document.hidden;
-  snow.innerHTML=Array.from({length:22},(_,index)=>{
-    const duration=11+(index*7)%11;
-    const delay=(index*3.71)%duration;
-    const position=(index*4.5+2)%100;
-    const size=2+(index*3)%5;
-    const drift=(index%2?-1:1)*(8+(index*13)%28);
-    const opacity=.15+(index%4)*.04;
-    return `<span style="--flake-x:${position}%;--flake-size:${size}px;--flake-drift:${drift}px;--flake-time:${duration}s;--flake-delay:-${delay.toFixed(2)}s;--flake-opacity:${opacity.toFixed(2)}"></span>`;
+function seedDriftingGear(){
+  const layer=$('#ambient-gear');
+  const equipment=['plate','kettlebell','dumbbell','collar'];
+  layer.hidden=document.hidden;
+  layer.innerHTML=Array.from({length:18},(_,index)=>{
+    const kind=equipment[index%equipment.length];
+    const duration=19+(index*7)%15;
+    const delay=(index*4.67)%duration;
+    const position=(index*5.5+1.5)%100;
+    const size=32+(index*7)%17;
+    const drift=(index%2?-1:1)*(12+(index*13)%33);
+    const tilt=(index%2?-1:1)*(14+(index*5)%30);
+    const opacity=.19+(index%4)*.04;
+    return `<span class="gear-particle" style="--gear-lane:${position}%;--gear-size:${size}px;--gear-drift:${drift}px;--gear-tilt:${tilt}deg;--gear-time:${duration}s;--gear-delay:-${delay.toFixed(2)}s;--gear-opacity:${opacity.toFixed(2)}"><canvas data-lifting-art="${kind}" data-drifting-gear width="90" height="78"></canvas></span>`;
   }).join('');
 }
 function paintLiftingArt({theme}={}){
@@ -72,6 +75,10 @@ function paintLiftingArt({theme}={}){
   };
   const moving=[];
   for(const canvas of canvases){
+    if(Object.hasOwn(canvas.dataset,'driftingGear')){
+      if(!document.hidden&&!reducedMotion.matches)drawLiftingArt(canvas,palette);
+      continue;
+    }
     const play=!document.hidden&&!reducedMotion.matches&&animatedLiftingArt.has(canvas.dataset.liftingArt);
     drawLiftingArt(canvas,palette,play ? .2 : 1);
     if(play)moving.push(canvas);
@@ -657,7 +664,8 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>
   if(data?.settings.theme==='system')applyTheme();
 });
 installKeyboardHandling(window,document);
-seedSnow();
+seedDriftingGear();
+paintLiftingArt();
 document.addEventListener('keydown',event=>{
   if(event.key!=='Escape')return;
   const picker=event.target.closest('[data-dropdown][open]');
@@ -668,12 +676,12 @@ document.addEventListener('keydown',event=>{
 });
 modal.addEventListener('cancel',event=>{if($('#modal-close').disabled)event.preventDefault();});
 $('#modal-close').onclick=()=>modal.close();document.addEventListener('click',handleClick);document.addEventListener('input',updateInput);document.addEventListener('change',updateChange);window.addEventListener('hashchange',()=>{if(data){captureSettings();render();window.scrollTo(0,0);}});document.addEventListener('visibilitychange',()=>{
-  $('#ambient-snow').hidden=document.hidden;
+  $('#ambient-gear').hidden=document.hidden;
   paintLiftingArt();
   if(!document.hidden){updateTimers();showDriveState();void drive.flush();}
 });window.addEventListener('beforeunload',e=>{if(drive.state().busy||saveFailed||$('#save-status').textContent==='Saving on device…'){e.preventDefault();e.returnValue='';}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;if(data&&view==='settings')render();});
 window.addEventListener('online',()=>{$('#connection').textContent='On-device storage';void drive.flush();});window.addEventListener('offline',()=>$('#connection').textContent='Offline · Ready to train');
-async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=35',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
+async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=36',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
 // A single writer prevents two tabs from overwriting each other's local history.
 if(navigator.locks){navigator.locks.request('lift-single-writer',{ifAvailable:true},async lock=>{if(!lock){main.innerHTML=empty('Lift is open in another tab.','Use the other tab, or close it and reload this page.');updateSaveStatus('Another tab is active');return;}lockHeld=true;await init();await new Promise(()=>{});}).catch(e=>error(e.message));}else init();
