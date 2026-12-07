@@ -549,15 +549,39 @@ dialog::backdrop {
   margin-top: auto;
 }
 .hero .hero-footer button { min-width: 0; }
-.hero-art {
+.lifting-art {
   display: block;
+  height: auto;
+  pointer-events: none;
+}
+.lifting-art-hero {
   width: 100%;
   max-width: 192px;
-  height: auto;
   justify-self: end;
   align-self: center;
-  pointer-events: none;
 }
 @media (max-width: 360px) {
   .hero-footer { grid-template-columns: minmax(0, 1fr) minmax(0, 32%); }
+}
+
+.page-intro {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2vw, 22px);
+  min-width: 0;
+}
+.page-intro > div { min-width: 0; }
+.lifting-art-heading {
+  flex: none;
+  width: clamp(72px, 15vw, 132px);
+}
+.art-label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.lifting-art-badge {
+  flex: none;
+  width: 38px;
 }
