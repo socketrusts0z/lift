@@ -1,4 +1,4 @@
-import {routineForWorkout,usesAddedWeight} from './model.mjs?v=21';
+import {routineForWorkout,usesAddedWeight} from './model.mjs?v=31';
 
 export const progressPeriods = [
   ['28d','Last 28 days'],['1y','Past year'],['2y','Past 2 years'],['all','All time']

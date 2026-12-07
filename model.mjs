@@ -74,6 +74,20 @@ for(const exercise of w.exercises){
 }
 return w;
 }
+export function finishWorkout(workout,finishedAt,minutes=null) {
+  const start=Date.parse(workout.startedAt);
+  const recordedEnd=Math.max(start,finishedAt);
+  const correctedEnd=minutes===null?recordedEnd:start+minutes*60000;
+  if(minutes!==null&&(!Number.isInteger(minutes)||minutes<1||correctedEnd>recordedEnd)){
+    throw new Error(`Enter a whole number from 1 to ${Math.floor((recordedEnd-start)/60000)} minutes.`);
+  }
+  const finished=clone(workout);
+  finished.endedAt=new Date(correctedEnd).toISOString();
+  finished.restEnd=null;
+  for(const exercise of finished.exercises)exercise.sets=exercise.sets.filter(set=>set.done);
+  finished.exercises=finished.exercises.filter(exercise=>exercise.sets.length);
+  return finished;
+}
 export function validSet(set,mode) {
 const positive=k=>Number.isFinite(set[k])&&set[k]>0; const reps=()=>positive('reps')&&Number.isInteger(set.reps);
 return mode==='weight' ? Number.isFinite(set.weight)&&set.weight>=0&&reps() : mode==='bodyweight'?reps():mode==='duration'?positive('seconds'):positive('seconds')&&positive('distance');

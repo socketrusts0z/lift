@@ -336,8 +336,8 @@ dialog::backdrop { background: #0b1e1680; }
 .drive-activity { margin: 12px clamp(16px, 4vw, 42px) 0; padding: 8px 12px; border-radius: 8px; background: var(--soft); color: var(--ink); font-size: .875rem; }
 #modal-content code { overflow-wrap: anywhere; }
 
-#drive-setup-error{color:var(--danger);overflow-wrap:anywhere}
-#drive-setup-error:not(:empty){margin-top:6px}
+:is(#drive-setup-error,#finish-workout-error){color:var(--danger);overflow-wrap:anywhere}
+:is(#drive-setup-error,#finish-workout-error):not(:empty){margin-top:6px}
 
 .progress-note { margin-block: 8px 0; }
 .progress-insights {

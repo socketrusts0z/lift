@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {initialData,startWorkout,newSet,validSet,validateData,mergeData,toCSV,toKg,displayWeight,workoutStats,clone,LIBRARY,newExercise,usesAddedWeight,THEMES,nextRoutine,routineForWorkout} from '../model.mjs';
+import {initialData,startWorkout,finishWorkout,newSet,validSet,validateData,mergeData,toCSV,toKg,displayWeight,workoutStats,clone,LIBRARY,newExercise,usesAddedWeight,THEMES,nextRoutine,routineForWorkout} from '../model.mjs';
 function completed(){const d=initialData();const w=startWorkout(d.routines[0]);w.exercises=w.exercises.slice(0,1);w.exercises[0].sets=[newSet({weight:60,reps:8,done:true}),newSet({weight:20,reps:10,done:true,type:'warmup'})];w.endedAt=new Date(Date.parse(w.startedAt)+60*60000).toISOString();d.workouts=[w];return d;}
 test('backup round trip preserves routines, history, custom exercises and unfinished workout',()=>{const d=completed();d.customExercises.push({id:'custom-1',name:'Custom press',mode:'weight',muscle:'Chest'});d.active=startWorkout(d.routines[1]);d.active.restEnd=Date.now()+90000;assert.deepEqual(validateData(JSON.parse(JSON.stringify(d))),d);});
 test('starting from a routine does not mutate it and recalls previous working sets',()=>{const d=completed(),before=clone(d.routines[0]);const w=startWorkout(d.routines[0],d.workouts);assert.equal(w.exercises[0].sets[0].weight,60);assert.equal(w.exercises[0].sets[0].done,false);assert.deepEqual(d.routines[0],before);assert.notEqual(w.exercises[0].id,d.routines[0].exercises[0].id);});
@@ -13,6 +13,23 @@ test('malformed and duplicate IDs and impossible completed sets are rejected',()
 test('CSV quotes commas, line breaks, and spreadsheet formula prefixes',()=>{const d=completed();d.workouts[0].name='=SUM(1,2)';d.workouts[0].notes='Line 1\n"Line 2"';const csv=toCSV(d);assert.ok(csv.includes('"\'=SUM(1,2)"'));assert.ok(csv.includes('"Line 1\n""Line 2"""'));assert.equal(csv.match(/"weight_kg"/g).length,1);});
 test('unit conversions round trip without changing canonical kilograms',()=>{const kg=60;const lb=displayWeight(kg,'lb');assert.ok(Math.abs(toKg(lb,'lb')-kg)<.005);assert.equal(toKg('','kg'),null);});
 test('backup cannot finish before it starts or duplicate its active session',()=>{const d=completed();d.workouts[0].endedAt='2000-01-01T00:00:00Z';assert.throws(()=>validateData(d));const b=completed();b.active=clone(b.workouts[0]);b.active.endedAt=null;assert.throws(()=>validateData(b),/Active workout/);});
+
+test('finishing saves corrected duration in history and backups without changing the active workout',()=>{
+ const data=initialData();
+ const active=startWorkout(data.routines[0]);
+ active.exercises[0].sets[0]=newSet({weight:60,reps:8,done:true});
+ const start=Date.parse(active.startedAt);
+ const finishAt=start+184*60000+18000;
+ const before=clone(active);
+ const finished=finishWorkout(active,finishAt,75);
+ assert.equal(finished.endedAt,new Date(start+75*60000).toISOString());
+ assert.deepEqual(finished.exercises.map(exercise=>exercise.sets.length),[1]);
+ assert.deepEqual(active,before);
+ const reopened=validateData(JSON.parse(JSON.stringify({...data,workouts:[finished]})));
+ assert.equal(workoutStats(reopened.workouts[0]).minutes,75);
+ assert.equal(finishWorkout(active,finishAt).endedAt,new Date(finishAt).toISOString());
+ for(const invalid of [NaN,0,-10,15.5,185])assert.throws(()=>finishWorkout(active,finishAt,invalid),/1 to 184 minutes/);
+});
 
 test('pounds preference and active weights survive saving and reopening',()=>{
  const d=initialData();d.settings.unit='lb';d.active=startWorkout(d.routines[0]);

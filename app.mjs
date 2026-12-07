@@ -1,7 +1,7 @@
 import {createDriveBackup,loadDriveSignIn} from './drive.mjs?v=23';
 import {installKeyboardHandling} from './keyboard.mjs?v=9';
-import {LIBRARY,MODES,uid,clone,newSet,newExercise,initialData,startWorkout,validSet,workoutStats,displayWeight,toKg,validateData,mergeData,toCSV,removeWorkout,usesAddedWeight,THEMES,nextRoutine,routineForWorkout} from './model.mjs?v=21';
-import {groupProgressWorkouts,progressPeriods,summarizeProgress} from './progress.mjs?v=29';
+import {LIBRARY,MODES,uid,clone,newSet,newExercise,initialData,startWorkout,finishWorkout,validSet,workoutStats,displayWeight,toKg,validateData,mergeData,toCSV,removeWorkout,usesAddedWeight,THEMES,nextRoutine,routineForWorkout} from './model.mjs?v=31';
+import {groupProgressWorkouts,progressPeriods,summarizeProgress} from './progress.mjs?v=31';
 import {readData,writeData} from './storage.mjs';
 const $=s=>document.querySelector(s), main=$('#main'), modal=$('#modal');
 const drive=createDriveBackup({getBackup:()=>serializeBackup(),onChange:showDriveState});
@@ -341,6 +341,80 @@ ${renderDrivePanel()}<section class="panel"><h2>Backup & portability</h2><p clas
 <section class="panel"><h2>Keep your training safe</h2><div class="privacy-note" style="margin-top:15px">Lift saves workouts on this device. Optional Drive backups copy your data to your Google account. Clearing browser storage removes the local copy.</div><div class="actions" style="margin-top:16px"><button class="secondary" data-action="persist-storage">Protect local storage</button><button class="ghost" data-action="retry-save">Retry save</button></div><p class="tiny muted" id="storage-info" style="margin-top:10px">Persistent storage depends on your browser; backups remain essential.</p></section></div>`;}
 function openModal(title,html){$('#modal-title').textContent=title;$('#modal-content').innerHTML=html;if(!modal.open)modal.showModal();}
 function confirmAction(title,description,button,action){openModal(title,`<p class="muted">${description}</p><div class="dialog-actions"><button class="secondary" data-action="close-modal" autofocus>Cancel</button><button class="primary" id="confirm-action">${button}</button></div>`);$('#confirm-action').onclick=async()=>{const b=$('#confirm-action');b.disabled=true;try{await action();}catch(e){toast(e.message);b.disabled=false;}};}
+function finishWorkoutDialog(){
+  const workout=data.active;
+  if(!workout)return;
+  if(main.querySelector('[aria-invalid=true]'))throw new Error('Correct the invalid set values first.');
+  const {sets}=workoutStats(workout);
+  if(!sets)throw new Error('Complete at least one set before finishing.');
+  if(!workout.name.trim())throw new Error('Give this workout a name.');
+  if(workout.exercises.some(ex=>ex.sets.some(set=>set.done&&!validSet(set,ex.mode))))throw new Error('Check the values in your completed sets.');
+  const unfinished=workout.exercises.reduce((total,exercise)=>total+exercise.sets.length,0)-sets;
+  const finishedAt=Date.now();
+  const elapsed=finishedAt-Date.parse(workout.startedAt);
+  const minutes=Math.floor(elapsed/60000);
+  const review=elapsed>120*60000;
+  openModal(review?'Check workout duration':'Finish this workout?',`<form id="finish-workout-form" novalidate>
+    <div class="stack">
+      ${review?`<p class="muted">This workout has been open for <strong>${Math.floor(minutes/60)} hr ${minutes%60} min</strong>. Enter the time you spent training or keep the recorded duration.</p>`:''}
+      <p class="muted">${sets} completed ${sets===1?'set':'sets'} will be saved.${unfinished?' Only checked sets appear in history.':''}</p>
+      ${review?`<label>Actual duration (minutes)<input id="finish-workout-minutes" type="number" inputmode="numeric" min="1" max="${minutes}" step="1" placeholder="e.g. 75" aria-describedby="finish-workout-error"></label>`:''}
+    </div>
+    <p id="finish-workout-error" class="small" role="alert"></p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" data-action="close-modal" autofocus>Cancel</button>
+      ${review?'<button type="button" class="secondary" id="keep-workout-time">Keep recorded time</button>':''}
+      <button type="submit" class="primary">${review?'Save corrected time':'Save workout'}</button>
+    </div>
+  </form>`);
+
+  const form=$('#finish-workout-form');
+  const input=$('#finish-workout-minutes');
+  const feedback=$('#finish-workout-error');
+  const controls=[...form.elements,$('#modal-close')];
+  let saving=false;
+  function showError(message){
+    feedback.textContent=message;
+    feedback.scrollIntoView({block:'nearest'});
+  }
+  async function save(minutesToRecord){
+    if(saving)return;
+    let finished;
+    try{
+      finished=finishWorkout(workout,finishedAt,minutesToRecord);
+    }catch(error){
+      input?.setAttribute('aria-invalid','true');
+      showError(error.message);
+      return;
+    }
+    saving=true;
+    feedback.textContent='';
+    controls.forEach(control=>{control.disabled=true;});
+    const previous=data;
+    data={...previous,workouts:[...previous.workouts,finished],active:null};
+    if(!await persist()){
+      data=previous;
+      saving=false;
+      controls.forEach(control=>{control.disabled=false;});
+      showError('Couldn’t save this workout. Check device storage and try again.');
+      return;
+    }
+    $('#modal-close').disabled=false;
+    modal.close();
+    go('history');
+    toast('Workout saved',{success:true});
+    drive.request({automatic:true});
+  }
+  input?.addEventListener('input',()=>{
+    input.removeAttribute('aria-invalid');
+    feedback.textContent='';
+  });
+  $('#keep-workout-time')?.addEventListener('click',()=>save(null));
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    void save(review?input.valueAsNumber:null);
+  });
+}
 function routineEditor(routine){editRoutine=clone(routine||{id:uid(),name:'',notes:'',exercises:[]});drawRoutineEditor();}
 function drawRoutineEditor(){openModal('Build your routine',`<div class="stack"><label>Routine name<input id="routine-name" maxlength="200" placeholder="e.g. Upper body A" value="${esc(editRoutine.name)}"></label><label>Notes<textarea id="routine-notes" maxlength="10000" placeholder="Your plan for this session…">${esc(editRoutine.notes)}</textarea></label><div id="routine-exercises">${editRoutine.exercises.map((e,i)=>`<div class="editor-exercise" data-editor-id="${esc(e.id)}"><div class="row"><div><h3>${esc(e.name)}</h3><p class="tiny muted">${usesAddedWeight(e)?'Reps · added weight optional':MODES[e.mode]}</p></div><div class="actions"><button class="icon-button" data-action="routine-up" data-id="${esc(e.id)}" aria-label="Move ${esc(e.name)} up" ${i===0?'disabled':''}>↑</button><button class="icon-button" data-action="routine-remove" data-id="${esc(e.id)}" aria-label="Remove ${esc(e.name)}">×</button></div></div><div class="editor-controls"><label>Sets<input type="number" data-routine-field="sets" min="1" max="30" value="${e.sets.length}"></label><label>${['weight','bodyweight'].includes(e.mode)?'Target reps':'Seconds'}<input type="number" data-routine-field="target" min="1" max="10000" value="${(['weight','bodyweight'].includes(e.mode)?e.sets[0]?.reps:e.sets[0]?.seconds)??''}"></label><label>Rest (sec)<input type="number" data-routine-field="rest" min="0" max="3600" value="${e.rest}"></label>${usesAddedWeight(e)?`<label>Added weight (${unit()})<input type="number" data-routine-field="added-weight" min="0" max="10000" inputmode="decimal" step="any" placeholder="Last used" value="${displayWeight(e.sets[0]?.weight,unit())}"></label>`:''}</div></div>`).join('')}</div><button class="secondary" data-action="routine-add">+ Add exercise</button></div><div class="dialog-actions">${data.routines.some(r=>r.id===editRoutine.id)?'<button class="danger" data-action="delete-routine">Delete routine</button><button class="secondary" data-action="duplicate-routine">Duplicate</button>':''}<button class="primary" data-action="save-routine">Save routine</button></div>`);}
 function captureRoutine(){
@@ -470,7 +544,7 @@ if(action==='move-exercise'){const i=data.active.exercises.findIndex(x=>x.id===i
 if(action==='remove-exercise'){confirmAction('Remove exercise?','Its sets will be removed from this unfinished workout.','Remove',async()=>{data.active.exercises=data.active.exercises.filter(x=>x.id!==id);await persist();modal.close();render();});}
 if(action==='replace-exercise'){confirmAction('Replace exercise?','The current exercise and its sets will be removed, then you can choose a replacement.','Choose replacement',async()=>{data.active.exercises=data.active.exercises.filter(x=>x.id!==id);await persist();render();picker('workout');});}
 if(action==='discard'){confirmAction('Discard workout?','This will delete the workout in progress and the sets you’ve logged.','Discard workout',async()=>{data.active=null;await persist();modal.close();go('train');});}
-if(action==='finish'){if(main.querySelector('[aria-invalid=true]'))throw new Error('Correct the invalid set values first.');const w=data.active;if(!w.exercises.some(x=>x.sets.some(s=>s.done)))throw new Error('Complete at least one set before finishing.');if(!w.name.trim())throw new Error('Give this workout a name.');if(w.exercises.some(ex=>ex.sets.some(s=>s.done&&!validSet(s,ex.mode))))throw new Error('Check the values in your completed sets.');const unfinished=w.exercises.reduce((n,ex)=>n+ex.sets.filter(s=>!s.done).length,0);confirmAction('Finish this workout?',`${workoutStats(w).sets} completed sets will be saved.${unfinished?' '+unfinished+' unchecked sets will be left out of history.':''}`,'Save workout',async()=>{const finished=clone(data.active);finished.endedAt=new Date().toISOString();finished.restEnd=null;finished.exercises=finished.exercises.map(ex=>({...ex,sets:ex.sets.filter(s=>s.done)})).filter(ex=>ex.sets.length);data.workouts.push(finished);data.active=null;if(await persist()){modal.close();go('history');toast('Workout saved',{success:true});drive.request({automatic:true});}else throw new Error('Save failed. Export a backup from Settings before closing.');});}
+if(action==='finish')finishWorkoutDialog();
 if(action==='repeat'){
   const workout=data.workouts.find(item=>item.id===id);
   if(workout)await begin(workout,routineForWorkout(data.routines,workout)?.id??null);
@@ -534,9 +608,10 @@ document.addEventListener('keydown',event=>{
   picker.open=false;
   picker.querySelector('summary').focus({preventScroll:true});
 });
+modal.addEventListener('cancel',event=>{if($('#modal-close').disabled)event.preventDefault();});
 $('#modal-close').onclick=()=>modal.close();document.addEventListener('click',handleClick);document.addEventListener('input',updateInput);document.addEventListener('change',updateChange);window.addEventListener('hashchange',()=>{if(data){captureSettings();render();window.scrollTo(0,0);}});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){updateTimers();showDriveState();void drive.flush();}});window.addEventListener('beforeunload',e=>{if(drive.state().busy||saveFailed||$('#save-status').textContent==='Saving on device…'){e.preventDefault();e.returnValue='';}});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;if(data&&view==='settings')render();});
 window.addEventListener('online',()=>{$('#connection').textContent='On-device storage';void drive.flush();});window.addEventListener('offline',()=>$('#connection').textContent='Offline · Ready to train');
-async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=30',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
+async function init(){try{const stored=await readData();data=stored?validateData(stored):initialData();applyTheme();if(!stored){if(!await persist())throw new Error('Local storage is unavailable.');}else updateSaveStatus('Saved on device');render();setInterval(updateTimers,1000);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=31',{updateViaCache:'none'}).then(registration=>registration.update()).catch(()=>toast('Offline installation is unavailable. You can still train while this page is open.'));}catch(err){error('Lift could not open your saved data. Nothing has been overwritten. '+err.message);main.innerHTML=empty('Your local storage needs attention.','Close other Lift tabs and reload. Do not clear website data if you have workouts saved.');updateSaveStatus('Storage unavailable',true);}}
 // A single writer prevents two tabs from overwriting each other's local history.
 if(navigator.locks){navigator.locks.request('lift-single-writer',{ifAvailable:true},async lock=>{if(!lock){main.innerHTML=empty('Lift is open in another tab.','Use the other tab, or close it and reload this page.');updateSaveStatus('Another tab is active');return;}lockHeld=true;await init();await new Promise(()=>{});}).catch(e=>error(e.message));}else init();
